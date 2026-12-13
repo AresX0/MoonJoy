@@ -96,7 +96,7 @@
           <div class="mj-feature-card">
             <div class="mj-fc-icon">🚀</div>
             <h4>Mission Overlay</h4>
-            <p>Scrolling overlay showing Artemis program status and NASA's launch schedule — burned directly onto your wallpaper or displayed on the screensaver.</p>
+            <p>See Artemis mission history and NASA's launch schedule on the screensaver, or just upcoming launches on your wallpaper.</p>
           </div>
           <div class="mj-feature-card">
             <div class="mj-fc-icon">🔒</div>
@@ -167,7 +167,7 @@
           <ul class="mj-feature-list">
             <li><span class="mj-icon" style="color:var(--mj-accent)">✦</span><div><strong>Configurable Interval</strong> — Rotate every 30 seconds, 5 minutes, or once an hour. You pick the pace.</div></li>
             <li><span class="mj-icon" style="color:var(--mj-accent)">✦</span><div><strong>4 Fit Modes</strong> — <em>Fit</em> (centered on black), <em>Fill</em> (crop to fill), <em>Stretch</em>, and <em>Center</em>. Each image is prepared per your preference before being set.</div></li>
-            <li><span class="mj-icon" style="color:var(--mj-accent)">✦</span><div><strong>Overlay Burn</strong> — Optionally burns the mission overlay directly onto the wallpaper image so it's always visible, with paginated display for long data.</div></li>
+            <li><span class="mj-icon" style="color:var(--mj-accent)">✦</span><div><strong>Upcoming Launch Overlay</strong> — Shows the full upcoming NASA schedule, including Artemis, across wallpaper rotations. Completed missions are not shown.</div></li>
             <li><span class="mj-icon" style="color:var(--mj-accent)">✦</span><div><strong>Lock Screen Sync</strong> — Available on Linux with GNOME. On Windows, change the lock screen in Windows Settings.</div></li>
             <li><span class="mj-icon" style="color:var(--mj-accent)">✦</span><div><strong>Graceful Shutdown</strong> — Responds to Ctrl+C and system signals. Clean exit, no orphaned processes.</div></li>
           </ul>
@@ -184,9 +184,9 @@
           <p style="color:var(--mj-muted);margin-bottom:24px">Stay informed about humanity's journey to the Moon — right on your desktop.</p>
           <ul class="mj-feature-list">
             <li><span class="mj-icon" style="color:var(--mj-primary)">✦</span><div><strong>Artemis Program</strong> — All five Artemis missions with status (Completed, Active, Upcoming), launch dates, durations, and mission types.</div></li>
-            <li><span class="mj-icon" style="color:var(--mj-primary)">✦</span><div><strong>Upcoming Launches</strong> — A dated snapshot of the <a href="https://www.nasa.gov/event-type/launch-schedule/">official NASA Launch Schedule</a>.</div></li>
+            <li><span class="mj-icon" style="color:var(--mj-primary)">✦</span><div><strong>Upcoming Launches</strong> — Wallpaper refreshes the <a href="https://www.nasa.gov/event-type/launch-schedule/">official NASA Launch Schedule</a> hourly while the rotator is running.</div></li>
             <li><span class="mj-icon" style="color:var(--mj-primary)">✦</span><div><strong>Color-Coded Status</strong> — Green for completed, orange for active, blue for upcoming, purple for launches, cyan for section headers.</div></li>
-            <li><span class="mj-icon" style="color:var(--mj-primary)">✦</span><div><strong>Works Offline</strong> — Mission data is bundled with MoonJoy. Launch dates can change after the snapshot is taken.</div></li>
+            <li><span class="mj-icon" style="color:var(--mj-primary)">✦</span><div><strong>Works Offline</strong> — Wallpaper uses the last valid schedule or a bundled snapshot. Entries drop off once their listed date or window passes. Undated entries remain pending.</div></li>
             <li><span class="mj-icon" style="color:var(--mj-primary)">✦</span><div><strong>Paginated on Wallpaper</strong> — When there are more lines than fit the screen, the overlay auto-paginates across wallpaper rotations.</div></li>
           </ul>
         </div>
@@ -311,7 +311,7 @@
           </details>
           <details>
             <summary>Does the overlay update automatically?</summary>
-            <div class="mj-answer">No. The overlay displays the snapshot date. Check the <a href="https://www.nasa.gov/event-type/launch-schedule/">NASA Launch Schedule</a> for the latest dates.</div>
+            <div class="mj-answer">The wallpaper checks NASA at startup and on the next wallpaper rotation after an hour has passed. It displays the date of the last successful check or the bundled snapshot date. The screensaver still uses bundled mission history.</div>
           </details>
           <details>
             <summary>How does the lock screen feature work?</summary>

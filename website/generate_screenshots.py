@@ -247,9 +247,9 @@ def gen_wallpaper_overlay():
         d.ellipse([cx-ring, cy-ring, cx+ring, cy+ring], outline=(30, 80+c, 180+min(c,75)))
 
     # Now burn the overlay using the actual burn_overlay function
-    from moonjoy.nasa_data import get_overlay_lines
+    from moonjoy.nasa_data import get_wallpaper_overlay_lines
     from moonjoy.wallpaper import burn_overlay
-    lines = get_overlay_lines(max_lines=8)
+    lines = get_wallpaper_overlay_lines()
     img = burn_overlay(img, lines, opacity=0.85, page=0)
 
     img.save(os.path.join(OUT, "wallpaper-overlay.png"), "PNG")

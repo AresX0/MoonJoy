@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 from unittest.mock import patch
 
 from moonjoy import nasa_data
@@ -27,3 +28,17 @@ class OverlayTests(unittest.TestCase):
         self.assertIn("▸ Under Review", lines)
         self.assertIn("  First launch", lines)
         self.assertNotIn("  Second launch", lines)
+
+    def test_wallpaper_filters_history_and_expired_windows(self):
+        on_last_day = nasa_data.get_wallpaper_overlay_lines(today=date(2026, 12, 31))
+        after_last_day = nasa_data.get_wallpaper_overlay_lines(today=date(2027, 1, 1))
+
+        self.assertIn("  JAXA HTV-X2", on_last_day)
+        self.assertNotIn("  JAXA HTV-X2", after_last_day)
+        self.assertEqual(len([line for line in after_last_day if line.startswith("▸ ")]), 10)
+        self.assertIn("  Artemis III", after_last_day)
+        self.assertIn("  Artemis IV", after_last_day)
+        self.assertIn("  Artemis V", after_last_day)
+        self.assertIn("▸ Under Review", after_last_day)
+        self.assertFalse(any("[Completed]" in line for line in after_last_day))
+        self.assertIn("✓ Artemis II  [Completed]", nasa_data.get_overlay_lines())

@@ -1,6 +1,8 @@
 """Bundled NASA mission data and launch schedule, available offline."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date as CalendarDate
 
 # ── Data classes ──────────────────────────────────────────────────────────────
 
@@ -21,6 +23,7 @@ class LaunchEvent:
     date: str = ""            # "NET April 2026", "2027", etc.
     description: str = ""
     url: str = ""
+    last_day: CalendarDate | None = None
 
 # ── Bundled data ──────────────────────────────────────────────────────────────
 
@@ -78,20 +81,20 @@ ARTEMIS_MISSIONS: list[dict] = [
 ]
 
 SCHEDULE_CHECKED = "Dec. 12, 2026"
-# Use NASA's displayed dates, not the calendar's internal placeholder timestamps.
+# Keep year-level estimates through the end of the stated year. Undated entries do not expire.
 # https://www.nasa.gov/event-type/launch-schedule/
 UPCOMING_LAUNCHES: list[dict] = [
-    {"name": "JAXA HTV-X2", "date": "2026", "url": "https://www.nasa.gov/event/jaxa-htv-x2/"},
+    {"name": "JAXA HTV-X2", "date": "2026", "last_day": CalendarDate(2026, 12, 31), "url": "https://www.nasa.gov/event/jaxa-htv-x2/"},
     {"name": "NASA’s Boeing Starliner-1", "date": "Under Review", "url": "https://www.nasa.gov/event/nasas-boeing-starliner-1/"},
-    {"name": "Moon Base: Voyager Griffin-1", "date": "Early 2027", "url": "https://www.nasa.gov/event/clps-flight-astrobotics-griffin-mission-one/"},
-    {"name": "Moon Base: Intuitive Machines IM-3", "date": "Early 2027", "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-3/"},
-    {"name": "Artemis III", "date": "2027", "url": "https://www.nasa.gov/event/artemis-iii-launch/"},
-    {"name": "Moon Base: Intuitive Machines IM-4", "date": "2027", "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-4-2/"},
-    {"name": "Moon Base: Firefly Aerospace Blue Ghost Mission 2", "date": "2027", "url": "https://www.nasa.gov/event/clps-flight-firefly-aerospaces-blue-ghost-mission-2/"},
-    {"name": "Moon Base: Blue Origin Blue Moon Mark 1", "date": "2027", "url": "https://www.nasa.gov/event/clps-flight-blue-origins-blue-moon-mark-1/"},
-    {"name": "SunRISE", "date": "2027", "url": "https://www.nasa.gov/event/sunrise/"},
-    {"name": "Artemis IV", "date": "2028", "url": "https://www.nasa.gov/event/artemis-iv/"},
-    {"name": "Artemis V", "date": "2028", "url": "https://www.nasa.gov/event/artemis-v/"},
+    {"name": "Moon Base: Voyager Griffin-1", "date": "Early 2027", "last_day": CalendarDate(2027, 12, 31), "url": "https://www.nasa.gov/event/clps-flight-astrobotics-griffin-mission-one/"},
+    {"name": "Moon Base: Intuitive Machines IM-3", "date": "Early 2027", "last_day": CalendarDate(2027, 12, 31), "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-3/"},
+    {"name": "Artemis III", "date": "2027", "last_day": CalendarDate(2027, 12, 31), "url": "https://www.nasa.gov/event/artemis-iii-launch/"},
+    {"name": "Moon Base: Intuitive Machines IM-4", "date": "2027", "last_day": CalendarDate(2027, 12, 31), "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-4-2/"},
+    {"name": "Moon Base: Firefly Aerospace Blue Ghost Mission 2", "date": "2027", "last_day": CalendarDate(2027, 12, 31), "url": "https://www.nasa.gov/event/clps-flight-firefly-aerospaces-blue-ghost-mission-2/"},
+    {"name": "Moon Base: Blue Origin Blue Moon Mark 1", "date": "2027", "last_day": CalendarDate(2027, 12, 31), "url": "https://www.nasa.gov/event/clps-flight-blue-origins-blue-moon-mark-1/"},
+    {"name": "SunRISE", "date": "2027", "last_day": CalendarDate(2027, 12, 31), "url": "https://www.nasa.gov/event/sunrise/"},
+    {"name": "Artemis IV", "date": "2028", "last_day": CalendarDate(2028, 12, 31), "url": "https://www.nasa.gov/event/artemis-iv/"},
+    {"name": "Artemis V", "date": "2028", "last_day": CalendarDate(2028, 12, 31), "url": "https://www.nasa.gov/event/artemis-v/"},
 ]
 
 def get_nasa_data() -> tuple[list[Mission], list[LaunchEvent]]:
@@ -101,8 +104,22 @@ def get_nasa_data() -> tuple[list[Mission], list[LaunchEvent]]:
     return missions, launches
 
 
+def get_wallpaper_overlay_lines(
+    launches: Sequence[LaunchEvent] | None = None,
+    *,
+    checked: str = SCHEDULE_CHECKED,
+    today: CalendarDate | None = None,
+) -> list[str]:
+    """Return only the launches that have not expired, without mission history."""
+    if launches is None:
+        _, launches = get_nasa_data()
+    today = CalendarDate.today() if today is None else today
+    upcoming = [event for event in launches if event.last_day is None or today <= event.last_day]
+    return _launch_overlay_lines(upcoming, checked) if upcoming else []
+
+
 def get_overlay_lines(max_lines: int | None = None) -> list[str]:
-    """Return formatted overlay lines, optionally limiting the launch count."""
+    """Return the screensaver's mission history and launch schedule."""
     missions, launches = get_nasa_data()
 
     lines: list[str] = []
@@ -121,12 +138,13 @@ def get_overlay_lines(max_lines: int | None = None) -> list[str]:
             lines.append(f"    Type: {m.mission_type}")
         lines.append("")
 
-    lines.append("═══ UPCOMING LAUNCHES ═══")
-    lines.append(f"NASA schedule as of {SCHEDULE_CHECKED}")
-    lines.append("")
-
     if max_lines is not None:
         launches = launches[:max(0, max_lines)]
+    return lines + _launch_overlay_lines(launches)
+
+
+def _launch_overlay_lines(launches: list[LaunchEvent], checked: str = SCHEDULE_CHECKED) -> list[str]:
+    lines = ["═══ UPCOMING LAUNCHES ═══", f"NASA schedule as of {checked}", ""]
     for ev in launches:
         lines.append(f"▸ {ev.date}")
         lines.append(f"  {ev.name}")

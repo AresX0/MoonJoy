@@ -337,7 +337,7 @@ jobs:
             ### Features
             - 🖼️ Fullscreen screensaver slideshow of NASA imagery
             - 🌙 NASA Artemis mission data overlay (Artemis I–V)
-            - 🚀 Dated snapshot of NASA's upcoming launch schedule
+            - 🚀 Wallpaper shows NASA's full upcoming launch schedule, including Artemis; refreshes online and uses the last valid schedule when offline
             - 🖥️ Desktop wallpaper rotator with configurable interval
             - ⚙️ Settings GUI to configure intervals, shuffle, fit mode
             - 🪟 Windows screensaver (.scr) support

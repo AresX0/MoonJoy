@@ -7,6 +7,7 @@ import time
 
 from moonjoy.config import _config_path, load_config
 from moonjoy.image_scanner import scan_images
+from moonjoy.nasa_schedule import WallpaperSchedule
 from moonjoy.wallpaper import set_wallpaper
 
 
@@ -110,23 +111,15 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
     interval = config.get("wallpaper_interval", 300)
     fit_mode = config.get("fit_mode", "fit")
     wallpaper_overlay = config.get("wallpaper_overlay", True)
+    schedule = WallpaperSchedule() if wallpaper_overlay else None
     overlay_opacity = config.get("overlay_opacity", 0.85)
     set_lockscreen = sys.platform == "linux" and config.get("apply_to_lockscreen", True)
-
-    # Pre-fetch overlay lines if overlay is enabled
-    overlay_lines = None
-    if wallpaper_overlay:
-        try:
-            from moonjoy.nasa_data import get_overlay_lines
-            overlay_lines = get_overlay_lines()
-        except Exception:
-            overlay_lines = None
 
     log("MoonJoy Wallpaper Rotator")
     log(f"  Found {len(images)} images")
     log(f"  Changing every {interval} seconds")
     log(f"  Fit mode: {fit_mode}")
-    log(f"  Overlay: {'on' if overlay_lines else 'off'}")
+    log(f"  Overlay: {'on' if wallpaper_overlay else 'off'}")
     log(f"  Lock screen: {'on' if set_lockscreen else 'off'}")
     if sys.platform == "win32" and config.get("apply_to_lockscreen", True):
         log("  Use Windows Settings to change the lock screen.")
@@ -157,6 +150,7 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
             log(f"  Completed full cycle — reshuffled {len(images)} images")
 
         path = images[idx]
+        overlay_lines = schedule.overlay_lines() if schedule is not None else None
         success = set_wallpaper(path, fit_mode,
                                 overlay_lines=overlay_lines,
                                 overlay_opacity=overlay_opacity,
