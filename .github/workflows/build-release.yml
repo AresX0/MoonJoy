@@ -14,7 +14,7 @@ jobs:
   # Windows MSI
   # ═══════════════════════════════════════════════════════════════
   build-windows:
-    # Leave unset until the Windows Defender detection has been investigated.
+    # Opt in per release; do not make Windows distribution the default.
     if: vars.MOONJOY_PUBLISH_WINDOWS == 'true'
     runs-on: windows-latest
     steps:
@@ -50,6 +50,8 @@ jobs:
             --hidden-import moonjoy.config `
             --hidden-import moonjoy.image_scanner `
             --hidden-import moonjoy.nasa_data `
+            --hidden-import moonjoy.nasa_schedule `
+            --hidden-import moonjoy.launch_catalog `
             --hidden-import moonjoy.wallpaper `
             --distpath dist/windows `
             moonjoy/__main__.py
@@ -340,7 +342,7 @@ jobs:
             | **Linux** | `MoonJoy-<version>-linux-amd64.deb` | `sudo dpkg -i MoonJoy-*.deb` |
             ${{ needs.build-windows.result == 'success' && '| **Windows** | `MoonJoy-<version>-win64.msi` | Double-click MSI to install |' || '' }}
 
-            ${{ needs.build-windows.result == 'skipped' && '**Windows:** No MSI or in-app Windows update is available for this release while the Defender alert on v1.1.3 is unresolved. Leave any quarantined copy quarantined.' || '' }}
+            ${{ needs.build-windows.result == 'skipped' && '**Windows:** No Windows MSI is available for this release.' || '' }}
 
             ### Features
             - 🖼️ Fullscreen screensaver slideshow of NASA imagery
