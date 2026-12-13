@@ -1,18 +1,6 @@
-"""Fetch and cache NASA mission data and launch schedule from nasa.gov."""
+"""Bundled NASA mission data and launch schedule, available offline."""
 
-import json
-import os
-import re
-import sys
-import tempfile
-import time
-from dataclasses import dataclass, field, asdict
-from html.parser import HTMLParser
-from urllib.request import urlopen, Request
-from urllib.error import URLError
-
-CACHE_FILE = os.path.join(tempfile.gettempdir(), "moonjoy_nasa_cache.json")
-CACHE_TTL = 3600 * 6  # 6 hours
+from dataclasses import dataclass
 
 # ── Data classes ──────────────────────────────────────────────────────────────
 
@@ -34,9 +22,9 @@ class LaunchEvent:
     description: str = ""
     url: str = ""
 
-# ── Hardcoded fallback data (always available offline) ────────────────────────
+# ── Bundled data ──────────────────────────────────────────────────────────────
 
-FALLBACK_MISSIONS: list[dict] = [
+ARTEMIS_MISSIONS: list[dict] = [
     {
         "name": "Artemis I",
         "status": "Completed",
@@ -89,151 +77,32 @@ FALLBACK_MISSIONS: list[dict] = [
     },
 ]
 
-FALLBACK_LAUNCHES: list[dict] = [
-    {"name": "Northrop Grumman CRS-24", "date": "NET April 11, 2026", "url": "https://www.nasa.gov/event/nasas-northrop-grumman-crs-24/"},
-    {"name": "Boeing Starliner-1", "date": "NET April 2026", "url": "https://www.nasa.gov/event/nasas-boeing-starliner-1/"},
-    {"name": "SpaceX CRS-34", "date": "NET May 2026", "url": "https://www.nasa.gov/event/nasas-spacex-crs-34/"},
-    {"name": "Roscosmos Progress 95", "date": "NET Spring 2026", "url": "https://www.nasa.gov/event/roscosmos-progress-95/"},
-    {"name": "Swift Boost", "date": "NET June 2026", "url": "https://www.nasa.gov/event/swift-boost/"},
-    {"name": "Soyuz MS-29", "date": "NET July 2026", "url": "https://www.nasa.gov/event/soyuz-ms-29/"},
-    {"name": "CLPS: Astrobotic Griffin-1", "date": "NET July 2026", "url": "https://www.nasa.gov/event/clps-flight-astrobotics-griffin-mission-one/"},
-    {"name": "SpaceX CRS-35", "date": "NET August 2026", "url": "https://www.nasa.gov/event/nasas-spacex-crs-35/"},
-    {"name": "JAXA HTV-X2", "date": "NET Summer 2026", "url": "https://www.nasa.gov/event/jaxa-htv-x2/"},
-    {"name": "Northrop Grumman CRS-25", "date": "NET Fall 2026", "url": "https://www.nasa.gov/event/nasas-northrop-grumman-crs-25/"},
-    {"name": "Commercial Crew", "date": "NET November 2026", "url": "https://www.nasa.gov/event/nasas-commercial-crew/"},
-    {"name": "CLPS: Blue Ghost Mission 2", "date": "2026", "url": "https://www.nasa.gov/event/clps-flight-firefly-aerospaces-blue-ghost-mission-2/"},
-    {"name": "CLPS: Blue Moon Mark 1", "date": "2026", "url": "https://www.nasa.gov/event/clps-flight-blue-origins-blue-moon-mark-1/"},
-    {"name": "CLPS: Intuitive Machines IM-3", "date": "2026", "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-3/"},
-    {"name": "SunRISE", "date": "2026", "url": "https://www.nasa.gov/event/sunrise/"},
-    {"name": "Nancy Grace Roman Space Telescope", "date": "NLT May 2027", "url": "https://www.nasa.gov/event/nancy-grace-roman-space-telescope/"},
-    {"name": "CLPS: Intuitive Machines IM-4", "date": "2027", "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-4/"},
+SCHEDULE_CHECKED = "Dec. 12, 2026"
+# Use NASA's displayed dates, not the calendar's internal placeholder timestamps.
+# https://www.nasa.gov/event-type/launch-schedule/
+UPCOMING_LAUNCHES: list[dict] = [
+    {"name": "JAXA HTV-X2", "date": "2026", "url": "https://www.nasa.gov/event/jaxa-htv-x2/"},
+    {"name": "NASA’s Boeing Starliner-1", "date": "Under Review", "url": "https://www.nasa.gov/event/nasas-boeing-starliner-1/"},
+    {"name": "Moon Base: Voyager Griffin-1", "date": "Early 2027", "url": "https://www.nasa.gov/event/clps-flight-astrobotics-griffin-mission-one/"},
+    {"name": "Moon Base: Intuitive Machines IM-3", "date": "Early 2027", "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-3/"},
     {"name": "Artemis III", "date": "2027", "url": "https://www.nasa.gov/event/artemis-iii-launch/"},
-    {"name": "Artemis IV", "date": "Early 2028", "url": "https://www.nasa.gov/event/artemis-iv/"},
-    {"name": "Artemis V", "date": "Late 2028", "url": "https://www.nasa.gov/event/artemis-v/"},
+    {"name": "Moon Base: Intuitive Machines IM-4", "date": "2027", "url": "https://www.nasa.gov/event/clps-flight-intuitive-machines-im-4-2/"},
+    {"name": "Moon Base: Firefly Aerospace Blue Ghost Mission 2", "date": "2027", "url": "https://www.nasa.gov/event/clps-flight-firefly-aerospaces-blue-ghost-mission-2/"},
+    {"name": "Moon Base: Blue Origin Blue Moon Mark 1", "date": "2027", "url": "https://www.nasa.gov/event/clps-flight-blue-origins-blue-moon-mark-1/"},
+    {"name": "SunRISE", "date": "2027", "url": "https://www.nasa.gov/event/sunrise/"},
+    {"name": "Artemis IV", "date": "2028", "url": "https://www.nasa.gov/event/artemis-iv/"},
+    {"name": "Artemis V", "date": "2028", "url": "https://www.nasa.gov/event/artemis-v/"},
 ]
 
-# ── Simple HTML text extractor ────────────────────────────────────────────────
-
-class _TextExtractor(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self._text: list[str] = []
-        self._skip = False
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style", "noscript"):
-            self._skip = True
-
-    def handle_endtag(self, tag):
-        if tag in ("script", "style", "noscript"):
-            self._skip = False
-
-    def handle_data(self, data):
-        if not self._skip:
-            self._text.append(data.strip())
-
-    def get_text(self) -> str:
-        return " ".join(t for t in self._text if t)
-
-
-def _fetch_text(url: str, timeout: int = 15) -> str:
-    """Fetch a URL and return stripped text content."""
-    req = Request(url, headers={"User-Agent": "MoonJoy/1.0 (NASA screensaver app)"})
-    with urlopen(req, timeout=timeout) as resp:
-        html = resp.read().decode("utf-8", errors="replace")
-    parser = _TextExtractor()
-    parser.feed(html)
-    return parser.get_text()
-
-# ── Live scrapers ─────────────────────────────────────────────────────────────
-
-def _try_fetch_events_page(url: str) -> list[dict]:
-    """Parse launch events from a NASA events page."""
-    events = []
-    try:
-        req = Request(url, headers={"User-Agent": "MoonJoy/1.0 (NASA screensaver app)"})
-        with urlopen(req, timeout=15) as resp:
-            html = resp.read().decode("utf-8", errors="replace")
-
-        # Find event links with dates
-        pattern = r'<a[^>]*href="(https://www\.nasa\.gov/event/[^"]+)"[^>]*>.*?</a>'
-        # Simpler: find date + name patterns in text
-        text = _TextExtractor()
-        text.feed(html)
-        raw = text.get_text()
-
-        # Match patterns like "NO EARLIER THAN APRIL 11, 2026 7:41 AM NASA's Northrop Grumman CRS-24"
-        matches = re.findall(
-            r'((?:NO EARLIER THAN|NO LATER THAN|EARLY|LATE)?\s*(?:\w+\s+\d{1,2},?\s+)?\d{4}(?:\s+\d{1,2}:\d{2}\s*[AP]M)?)\s+(.+?)(?=(?:NO EARLIER|NO LATER|EARLY|LATE|\d{4}|LAUNCH SCHEDULE|$))',
-            raw, re.IGNORECASE
-        )
-        for date_str, name in matches:
-            name = name.strip().rstrip("LAUNCH SCHEDULE").strip()
-            if name and len(name) > 3:
-                events.append({"name": name, "date": date_str.strip()})
-    except Exception:
-        pass
-    return events
-
-
-def fetch_live_data() -> tuple[list[dict], list[dict]]:
-    """Attempt to fetch live data from NASA. Returns (missions, launches)."""
-    missions = list(FALLBACK_MISSIONS)
-    launches = list(FALLBACK_LAUNCHES)
-
-    try:
-        # Try to update Artemis II with latest data
-        text = _fetch_text("https://www.nasa.gov/mission/artemis-ii/")
-        if "splashdown" in text.lower() or "splashes down" in text.lower():
-            # It's completed, our fallback is already accurate
-            pass
-    except Exception:
-        pass
-
-    return missions, launches
-
-# ── Cache layer ───────────────────────────────────────────────────────────────
-
-def _load_cache() -> dict | None:
-    """Load cached data if fresh enough."""
-    if not os.path.isfile(CACHE_FILE):
-        return None
-    try:
-        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if time.time() - data.get("ts", 0) < CACHE_TTL:
-            return data
-    except (json.JSONDecodeError, ValueError, OSError):
-        pass
-    return None
-
-
-def _save_cache(missions: list[dict], launches: list[dict]) -> None:
-    """Persist data to cache."""
-    try:
-        with open(CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump({"ts": time.time(), "missions": missions, "launches": launches}, f)
-    except OSError:
-        pass
-
-
 def get_nasa_data() -> tuple[list[Mission], list[LaunchEvent]]:
-    """Get NASA mission and launch data (cached, with live refresh)."""
-    cached = _load_cache()
-    if cached:
-        missions_raw = cached["missions"]
-        launches_raw = cached["launches"]
-    else:
-        missions_raw, launches_raw = fetch_live_data()
-        _save_cache(missions_raw, launches_raw)
-
-    missions = [Mission(**m) for m in missions_raw]
-    launches = [LaunchEvent(**l) for l in launches_raw]
+    """Return fresh objects for the bundled Artemis and launch data."""
+    missions = [Mission(**m) for m in ARTEMIS_MISSIONS]
+    launches = [LaunchEvent(**event) for event in UPCOMING_LAUNCHES]
     return missions, launches
 
 
-def get_overlay_lines(max_lines: int = 12) -> list[str]:
-    """Return formatted text lines for the screensaver overlay."""
+def get_overlay_lines(max_lines: int | None = None) -> list[str]:
+    """Return formatted overlay lines, optionally limiting the launch count."""
     missions, launches = get_nasa_data()
 
     lines: list[str] = []
@@ -253,16 +122,14 @@ def get_overlay_lines(max_lines: int = 12) -> list[str]:
         lines.append("")
 
     lines.append("═══ UPCOMING LAUNCHES ═══")
+    lines.append(f"NASA schedule as of {SCHEDULE_CHECKED}")
     lines.append("")
 
-    # Show only the most relevant upcoming launches
-    shown = 0
+    if max_lines is not None:
+        launches = launches[:max(0, max_lines)]
     for ev in launches:
-        if shown >= max_lines:
-            break
         lines.append(f"▸ {ev.date}")
         lines.append(f"  {ev.name}")
-        shown += 1
 
     lines.append("")
     lines.append("── platysoft.com ──")

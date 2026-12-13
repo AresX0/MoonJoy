@@ -111,14 +111,14 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
     fit_mode = config.get("fit_mode", "fit")
     wallpaper_overlay = config.get("wallpaper_overlay", True)
     overlay_opacity = config.get("overlay_opacity", 0.85)
-    set_lockscreen = config.get("apply_to_lockscreen", True)
+    set_lockscreen = sys.platform == "linux" and config.get("apply_to_lockscreen", True)
 
     # Pre-fetch overlay lines if overlay is enabled
     overlay_lines = None
     if wallpaper_overlay:
         try:
             from moonjoy.nasa_data import get_overlay_lines
-            overlay_lines = get_overlay_lines(max_lines=12)
+            overlay_lines = get_overlay_lines()
         except Exception:
             overlay_lines = None
 
@@ -128,6 +128,8 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
     log(f"  Fit mode: {fit_mode}")
     log(f"  Overlay: {'on' if overlay_lines else 'off'}")
     log(f"  Lock screen: {'on' if set_lockscreen else 'off'}")
+    if sys.platform == "win32" and config.get("apply_to_lockscreen", True):
+        log("  Use Windows Settings to change the lock screen.")
     log("  Press Ctrl+C to stop\n")
 
     # Graceful shutdown

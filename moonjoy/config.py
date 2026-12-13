@@ -14,7 +14,7 @@ DEFAULTS = {
     "fit_mode": "fit",              # fit, fill, stretch, center
     "show_overlay": True,           # show NASA mission info overlay on screensaver
     "wallpaper_overlay": True,      # burn NASA overlay onto desktop wallpaper
-    "apply_to_lockscreen": True,    # also set as Windows lock screen
+    "apply_to_lockscreen": True,    # also set as the GNOME lock screen on Linux
     "overlay_opacity": 0.85,        # overlay background opacity
     "overlay_scroll_speed": 30,     # seconds per full scroll cycle
     "wallpaper_autostart": False,   # run wallpaper rotator at user login

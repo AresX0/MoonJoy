@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # ═══════════════════════════════════════════════════════════════
@@ -17,6 +17,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -26,7 +28,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install Pillow pyinstaller
+          python -m pip install --only-binary=Pillow -r requirements.txt pyinstaller
 
       - name: Build with PyInstaller (onefile)
         run: |
@@ -121,6 +123,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -130,7 +134,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install Pillow pyinstaller
+          python -m pip install --only-binary=Pillow -r requirements.txt pyinstaller
 
       - name: Build app
         run: |
@@ -189,6 +193,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -199,7 +205,7 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y python3-tk
           python -m pip install --upgrade pip
-          pip install Pillow pyinstaller
+          python -m pip install --only-binary=Pillow -r requirements.txt pyinstaller
 
       - name: Build binary
         run: |
@@ -251,7 +257,7 @@ jobs:
           Homepage: https://platysoft.com/
           Description: NASA Image Screensaver & Wallpaper Rotator
            MoonJoy is a self-contained screensaver and wallpaper rotator
-           featuring NASA imagery with live Artemis mission data overlay.
+           featuring NASA imagery with an Artemis mission data overlay.
            By Platysoft.
           CTRL
           # Strip leading whitespace from heredoc
@@ -300,9 +306,9 @@ jobs:
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -314,6 +320,7 @@ jobs:
           name: "MoonJoy ${{ github.ref_name }}"
           draft: false
           prerelease: false
+          fail_on_unmatched_files: true
           body: |
             ## MoonJoy ${{ github.ref_name }} — NASA Image Screensaver & Wallpaper Rotator
 
@@ -329,8 +336,8 @@ jobs:
 
             ### Features
             - 🖼️ Fullscreen screensaver slideshow of NASA imagery
-            - 🌙 Live NASA Artemis mission data overlay (Artemis I–V)
-            - 🚀 20+ upcoming NASA launch dates
+            - 🌙 NASA Artemis mission data overlay (Artemis I–V)
+            - 🚀 Dated snapshot of NASA's upcoming launch schedule
             - 🖥️ Desktop wallpaper rotator with configurable interval
             - ⚙️ Settings GUI to configure intervals, shuffle, fit mode
             - 🪟 Windows screensaver (.scr) support

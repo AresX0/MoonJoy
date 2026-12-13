@@ -75,7 +75,7 @@ class ScreensaverWindow:
     def _load_overlay_data(self):
         """Fetch NASA data and schedule overlay rendering on main thread."""
         try:
-            self._overlay_lines = get_overlay_lines(max_lines=15)
+            self._overlay_lines = get_overlay_lines()
         except Exception:
             self._overlay_lines = ["NASA data unavailable"]
         self.root.after(100, self._draw_overlay)

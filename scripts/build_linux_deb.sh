@@ -3,7 +3,7 @@
 set -e
 
 APP_NAME="moonjoy"
-VERSION="1.0.0"
+VERSION="1.1.1"
 ARCH="amd64"
 MAINTAINER="Platysoft <info@platysoft.com>"
 DESCRIPTION="NASA Image Screensaver & Wallpaper Rotator with Artemis Mission Data"
@@ -45,7 +45,7 @@ Depends: python3, python3-tk
 Maintainer: ${MAINTAINER}
 Description: ${DESCRIPTION}
  MoonJoy is a cross-platform screensaver and wallpaper rotator featuring
- NASA Artemis mission images with live mission data overlay.
+ NASA Artemis mission images with a mission data overlay.
 EOF
 
 # Post-install script

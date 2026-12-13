@@ -15,14 +15,10 @@ from moonjoy.autostart import (
 )
 from moonjoy.config import load_config, save_config
 from moonjoy.updater import (
+    RELEASES_PAGE_URL,
     UpdateError,
-    download_file,
-    get_latest_release,
-    install_linux_deb,
-    install_macos_dmg,
-    install_windows_msi,
+    get_latest_version,
     is_newer_version,
-    select_release_asset,
 )
 
 
@@ -224,9 +220,13 @@ class SettingsApp:
                         style="Dark.TCheckbutton").pack(anchor="w", pady=2)
 
         self.lockscreen_var = tk.BooleanVar(value=self.config.get("apply_to_lockscreen", True))
-        ttk.Checkbutton(main, text="Apply to lock screen (Windows)",
-                        variable=self.lockscreen_var,
-                        style="Dark.TCheckbutton").pack(anchor="w", pady=2)
+        if sys.platform == "linux":
+            ttk.Checkbutton(main, text="Apply to lock screen (GNOME)",
+                            variable=self.lockscreen_var,
+                            style="Dark.TCheckbutton").pack(anchor="w", pady=2)
+        elif sys.platform == "win32":
+            ttk.Label(main, text="Use Windows Settings to change the lock screen.",
+                      style="Dark.TLabel").pack(anchor="w", pady=2)
 
         # ── Buttons ──────────────────────────────────────────────────────
         sep = ttk.Frame(main, style="Dark.TFrame", height=2)
@@ -294,7 +294,8 @@ class SettingsApp:
         self.config["shuffle"] = self.shuffle_var.get()
         self.config["show_overlay"] = self.overlay_var.get()
         self.config["wallpaper_overlay"] = self.wp_overlay_var.get()
-        self.config["apply_to_lockscreen"] = self.lockscreen_var.get()
+        if sys.platform == "linux":
+            self.config["apply_to_lockscreen"] = self.lockscreen_var.get()
         self.config["wallpaper_autostart"] = self.autostart_var.get()
         self.config["minimize_on_wallpaper_start"] = self.minimize_var.get()
         self.config["fit_mode"] = self.fit_var.get()
@@ -342,7 +343,7 @@ class SettingsApp:
             self.status_var.set("Wallpaper rotator started in background.")
 
     def _check_update(self):
-        """Check GitHub for a newer release and offer to download it."""
+        """Check GitHub for a newer release and offer to open the release page."""
         import threading
         self.status_var.set("Checking for updates…")
         threading.Thread(target=self._do_update_check, daemon=True).start()
@@ -351,104 +352,30 @@ class SettingsApp:
         """Background thread: fetch latest release info from GitHub."""
         from moonjoy import __version__
         try:
-            data = get_latest_release()
-        except UpdateError as e:
-            self.root.after(0, lambda: self.status_var.set(str(e)))
-            return
-
-        latest_tag = data.get("tag_name", "").lstrip("v")
-        if not latest_tag:
-            self.root.after(0, lambda: self.status_var.set("No release found"))
+            latest_tag = get_latest_version()
+        except UpdateError as exc:
+            self.root.after(0, self.status_var.set, str(exc))
             return
 
         if not is_newer_version(latest_tag, __version__):
             self.root.after(0, lambda: self.status_var.set(f"✓ Already on latest version ({__version__})"))
             return
 
-        asset = select_release_asset(data)
-        download_url = data.get("html_url", "")
-        if asset:
-            download_url = asset.get("browser_download_url", download_url)
-
-        def _install_platform_update() -> None:
-            if not asset:
-                messagebox.showerror("Update Failed", "No installer asset found in the latest release.")
-                return
-
-            def _worker() -> None:
-                try:
-                    self.root.after(
-                        0,
-                        lambda: self.status_var.set(
-                            f"Downloading MoonJoy {latest_tag} installer…"
-                        ),
-                    )
-                    local_installer = download_file(
-                        download_url, asset.get("name", f"MoonJoy-{latest_tag}")
-                    )
-                    self.root.after(
-                        0,
-                        lambda: self.status_var.set(
-                            f"Installing MoonJoy {latest_tag}…"
-                        ),
-                    )
-                    if sys.platform == "win32":
-                        install_windows_msi(local_installer)
-                    elif sys.platform == "darwin":
-                        install_macos_dmg(local_installer)
-                    elif sys.platform == "linux":
-                        install_linux_deb(local_installer)
-                    else:
-                        raise UpdateError(
-                            "Automatic install is not supported on this platform"
-                        )
-                except UpdateError as exc:
-                    msg = str(exc)
-                    self.root.after(0, lambda: messagebox.showerror("Update Failed", msg))
-                    self.root.after(0, lambda: self.status_var.set("Update failed"))
-                    return
-
-                self.root.after(
-                    0,
-                    lambda: self.status_var.set(
-                        "Installer scheduled. MoonJoy will close so the update can run."
-                    ),
-                )
-                # Quit promptly so the running executable is unlocked before
-                # the deferred installer helper begins. Use a hard exit on
-                # Windows because the PyInstaller bootloader keeps the .exe
-                # locked until the python process actually terminates.
-                def _shutdown():
-                    try:
-                        self.root.destroy()
-                    except Exception:
-                        pass
-                    if sys.platform == "win32":
-                        os._exit(0)
-                self.root.after(800, _shutdown)
-
-            import threading
-            threading.Thread(target=_worker, daemon=True).start()
-
         def _prompt():
             self.status_var.set(f"New version available: {latest_tag} (current: {__version__})")
-            if sys.platform in ("win32", "darwin", "linux") and asset:
-                if messagebox.askyesno(
-                    "Update Available",
-                    f"MoonJoy {latest_tag} is available.\n"
-                    f"You have {__version__}.\n\n"
-                    "Install now? This will replace the old version.",
-                ):
-                    _install_platform_update()
-                return
-
-            if messagebox.askyesno(
+            if not messagebox.askyesno(
                 "Update Available",
                 f"MoonJoy {latest_tag} is available.\n"
                 f"You have {__version__}.\n\n"
-                "Open download page?",
+                "Open the official release page to download and install manually?",
             ):
-                webbrowser.open(download_url)
+                return
+            try:
+                opened = webbrowser.open(RELEASES_PAGE_URL)
+            except webbrowser.Error:
+                opened = False
+            if not opened:
+                messagebox.showerror("Update Available", f"Could not open {RELEASES_PAGE_URL}")
 
         self.root.after(0, _prompt)
 

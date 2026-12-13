@@ -108,9 +108,7 @@ def gen_gui():
     d.rectangle([20, y+2, 32, y+14], outline=accent)
     d.text((22, y-1), "✓", fill=accent, font=font(12))
     y += 26
-    d.text((20, y), "☑ Apply to lock screen (Windows)", fill=fg, font=font(11))
-    d.rectangle([20, y+2, 32, y+14], outline=accent)
-    d.text((22, y-1), "✓", fill=accent, font=font(12))
+    d.text((20, y), "Use Windows Settings to change the lock screen.", fill=fg, font=font(11))
 
     y += 50
     # Separator
