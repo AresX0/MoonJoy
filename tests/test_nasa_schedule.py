@@ -45,10 +45,11 @@ MANIFEST_PAGE = """
 CATALOG_URL = "https://ll.thespacedevs.com/2.3.0/launches/00000000-0000-0000-0000-000000000001/"
 
 
-def _catalog_row(number, name, precision, net="2027-08-31T00:00:00Z", status=2, window_end=None):
+def _catalog_row(number, name, precision, net="2027-08-31T00:00:00Z", status=2, window_end=None, provider="SpaceX"):
     return {
         "id": f"00000000-0000-0000-0000-{number:012d}", "name": name, "net": net,
         "net_precision": {"id": precision}, "status": {"id": status}, "window_end": window_end,
+        "launch_service_provider": {"id": 121, "name": provider},
     }
 
 
@@ -121,7 +122,7 @@ class ScheduleTests(unittest.TestCase):
         calendar = nasa_schedule._Schedule(date(2026, 12, 13), nasa_schedule._parse_schedule(NASA_PAGE))
         catalog.return_value = nasa_schedule._Schedule(date(2026, 12, 13), [
             LaunchEvent("Electron | Sample overseas launch", "2099", url=CATALOG_URL,
-                        expires_at=datetime(2100, 1, 1, tzinfo=UTC)),
+                        expires_at=datetime(2100, 1, 1, tzinfo=UTC), provider="Rocket Lab"),
         ])
         manifest.side_effect = [manifest.return_value, OSError("offline")]
         with (
@@ -142,6 +143,30 @@ class ScheduleTests(unittest.TestCase):
         self.assertIn("  Electron | Sample overseas launch", lines)
         self.assertIn("NASA schedule as of 2026-12-13", lines)
         self.assertIn("U.S. providers: The Space Devs / Launch Library 2 (2026-12-13)", lines)
+
+    def test_hidden_companies_from_settings_are_removed_and_cache_lists_companies(self, catalog, _manifest):
+        url = "https://ll.thespacedevs.com/2.3.0/launches/00000000-0000-0000-0000-00000000000{}/"
+        catalog.return_value = nasa_schedule._Schedule(date(2026, 12, 13), [
+            LaunchEvent("Falcon 9 | Starlink Group 1", "2099", url=url.format(1), provider="SpaceX"),
+            LaunchEvent("Falcon 9 | Crew flight", "2099", url=url.format(2), provider="SpaceX"),
+            LaunchEvent("New Glenn | Sample", "2099", url=url.format(3), provider="Blue Origin"),
+        ])
+        with TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            config_path.write_text(json.dumps({"hidden_launch_companies": ["Starlink", "Blue Origin"]}))
+            with (
+                patch.object(nasa_schedule, "_config_path", return_value=str(config_path)),
+                patch.object(nasa_schedule, "_fetch_schedule", side_effect=OSError("offline")),
+                self.assertLogs("moonjoy.nasa_schedule", level="WARNING"),
+            ):
+                lines = nasa_schedule.WallpaperSchedule().overlay_lines()
+                companies = nasa_schedule.catalog_companies()
+
+        self.assertIn("  Falcon 9 | Crew flight", lines)
+        self.assertNotIn("  Falcon 9 | Starlink Group 1", lines)
+        self.assertNotIn("  New Glenn | Sample", lines)
+        self.assertIn("  JPSS-4", lines)
+        self.assertEqual(companies, ["Blue Origin", "SpaceX", "Starlink"])
 
 
 class AdditionalSourceTests(unittest.TestCase):
@@ -168,8 +193,10 @@ class AdditionalSourceTests(unittest.TestCase):
             else:
                 self.assertEqual(args["lsp__id"], ["121,124,147"])
                 self.assertEqual(args["hide_recent_previous"], ["true"])
+                self.assertEqual(args["mode"], ["normal"])
                 rows = [
-                    _catalog_row(1, "Electron | NZ launch", 1, status=1, window_end="2027-08-31T01:00:00Z"),
+                    _catalog_row(1, "Electron | NZ launch", 1, status=1, window_end="2027-08-31T01:00:00Z",
+                                 provider="Rocket Lab"),
                     _catalog_row(2, "Flight already launched", 5, status=6),
                     _catalog_row(3, "Successful flight", 5, status=3),
                     _catalog_row(4, "Falcon 9 | Later launch", 7),
@@ -183,9 +210,9 @@ class AdditionalSourceTests(unittest.TestCase):
         with patch.object(launch_catalog, "_PAGE_SIZE", 2):
             launches = launch_catalog.fetch_us_launches(download)
         self.assertEqual([offset for _, offset in calls], [0, 2, 0, 2])
-        self.assertEqual([(event.name, event.date, event.expires_at) for event in launches], [
-            ("Electron | NZ launch", "NET August 31, 2027 00:00 UTC", datetime(2027, 8, 31, 1, tzinfo=UTC)),
-            ("Falcon 9 | Later launch", "August 2027", datetime(2027, 9, 1, tzinfo=UTC)),
+        self.assertEqual([(event.name, event.date, event.expires_at, event.provider) for event in launches], [
+            ("Electron | NZ launch", "NET August 31, 2027 00:00 UTC", datetime(2027, 8, 31, 1, tzinfo=UTC), "Rocket Lab"),
+            ("Falcon 9 | Later launch", "August 2027", datetime(2027, 9, 1, tzinfo=UTC), "SpaceX"),
         ])
 
     def test_catalog_keeps_the_quarter_instead_of_displaying_the_placeholder_day(self):

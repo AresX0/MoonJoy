@@ -14,6 +14,7 @@ from moonjoy.autostart import (
     spawn_wallpaper_background,
 )
 from moonjoy.config import load_config, save_config
+from moonjoy.nasa_schedule import catalog_companies, hidden_launch_companies
 from moonjoy.updater import (
     RELEASES_PAGE_URL,
     UpdateError,
@@ -210,6 +211,13 @@ class SettingsApp:
                         variable=self.wp_overlay_var,
                         style="Dark.TCheckbutton").pack(anchor="w", pady=2)
 
+        companies_row = ttk.Frame(main, style="Dark.TFrame")
+        companies_row.pack(fill="x", pady=2)
+        ttk.Label(companies_row, text="Launch companies on wallpaper:", style="Dark.TLabel").pack(side="left")
+        tk.Button(companies_row, text="Show/Hide…", command=self._choose_companies,
+                  bg=self.btn_bg, fg=self.fg, activebackground="#1a3a6a",
+                  relief="flat", font=(self._fn, 9), padx=8, pady=2).pack(side="right")
+
         self.autostart_var = tk.BooleanVar(value=is_wallpaper_autostart_enabled())
         ttk.Checkbutton(main, text="Run wallpaper rotator at login",
                         variable=self.autostart_var,
@@ -278,6 +286,71 @@ class SettingsApp:
         folder = filedialog.askdirectory(title="Select Images Folder")
         if folder:
             self.images_var.set(folder)
+
+    def _choose_companies(self):
+        """Let the user show or hide launch companies on the wallpaper schedule."""
+        hidden = hidden_launch_companies(self.config)
+        companies = sorted(set(catalog_companies()) | hidden, key=str.casefold)
+        if not companies:
+            messagebox.showinfo(
+                "Launch companies",
+                "The company list appears after the wallpaper rotator downloads the U.S. launch "
+                "catalog. Start the wallpaper rotator, then try again.",
+                parent=self.root,
+            )
+            return
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Launch companies")
+        dialog.configure(bg=self.bg)
+        dialog.transient(self.root)
+        dialog.geometry("360x480")
+        dialog.minsize(300, 250)
+        ttk.Label(dialog, text="Checked companies are shown. NASA entries and Artemis are always shown.",
+                  style="Dark.TLabel", wraplength=330).pack(anchor="w", padx=10, pady=(10, 5))
+
+        list_frame = ttk.Frame(dialog, style="Dark.TFrame")
+        list_frame.pack(fill="both", expand=True, padx=10)
+        canvas = tk.Canvas(list_frame, bg=self.bg, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=canvas.yview)
+        inner = ttk.Frame(canvas, style="Dark.TFrame")
+        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=inner, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        variables = {}
+        for company in companies:
+            variables[company] = tk.BooleanVar(value=company not in hidden)
+            ttk.Checkbutton(inner, text=company, variable=variables[company],
+                            style="Dark.TCheckbutton").pack(anchor="w", pady=1)
+
+        def set_all(value: bool):
+            for variable in variables.values():
+                variable.set(value)
+
+        def apply():
+            self.config["hidden_launch_companies"] = sorted(
+                (name for name, variable in variables.items() if not variable.get()), key=str.casefold,
+            )
+            save_config(self.config)
+            dialog.destroy()
+            self.status_var.set("✓ Company filter saved. It applies at the next wallpaper change.")
+            self.root.after(5000, lambda: self.status_var.set(""))
+
+        buttons = ttk.Frame(dialog, style="Dark.TFrame")
+        buttons.pack(fill="x", padx=10, pady=10)
+        for text, command in (("Show all", lambda: set_all(True)), ("Hide all", lambda: set_all(False))):
+            tk.Button(buttons, text=text, command=command, bg=self.btn_bg, fg=self.fg,
+                      activebackground="#1a3a6a", relief="flat", font=(self._fn, 9),
+                      padx=8, pady=2).pack(side="left", padx=(0, 5))
+        tk.Button(buttons, text="Save", command=apply, bg="#1565c0", fg="white",
+                  activebackground="#1976d2", relief="flat", font=(self._fn, 9, "bold"),
+                  padx=12, pady=2).pack(side="right")
+        tk.Button(buttons, text="Cancel", command=dialog.destroy, bg=self.btn_bg, fg=self.fg,
+                  activebackground="#1a3a6a", relief="flat", font=(self._fn, 9),
+                  padx=8, pady=2).pack(side="right", padx=5)
 
     def _save(self):
         """Save current settings to config file."""

@@ -1,9 +1,10 @@
 """Bundled NASA mission data and launch schedule, available offline."""
 
 import re
-from collections.abc import Sequence
+from calendar import monthrange
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import date as CalendarDate
 
 # ── Data classes ──────────────────────────────────────────────────────────────
@@ -27,6 +28,14 @@ class LaunchEvent:
     url: str = ""
     last_day: CalendarDate | None = None
     expires_at: datetime | None = None
+    provider: str = ""        # Launch company; empty for NASA-published entries
+
+
+def launch_company(event: LaunchEvent) -> str:
+    """Return the show/hide group for a launch; Starlink is separate from other SpaceX flights."""
+    if event.provider == "SpaceX" and "starlink" in event.name.casefold():
+        return "Starlink"
+    return event.provider
 
 # ── Bundled data ──────────────────────────────────────────────────────────────
 
@@ -114,6 +123,7 @@ def get_wallpaper_overlay_lines(
     today: CalendarDate | None = None,
     now: datetime | None = None,
     sources: Sequence[str] = (),
+    hidden_companies: Collection[str] = (),
 ) -> list[str]:
     """Return Artemis mission status first, then current non-Artemis launches."""
     missions, bundled_launches = get_nasa_data()
@@ -132,7 +142,8 @@ def get_wallpaper_overlay_lines(
     for event in upcoming:
         name = _artemis_name(event.name)
         if name is None:
-            general_launches.append(event)
+            if launch_company(event) not in hidden_companies:
+                general_launches.append(event)
         elif name not in updated:
             mission = by_name.get(name)
             if mission is None:
@@ -141,6 +152,7 @@ def get_wallpaper_overlay_lines(
                 by_name[name] = replace(mission, launch_date=event.date)
             updated.add(name)
 
+    general_launches.sort(key=lambda event: _chronological_key(event.date))
     lines = _artemis_overlay_lines(list(by_name.values()))
     if general_launches:
         lines.extend(_launch_overlay_lines(general_launches, checked, sources))
@@ -181,6 +193,61 @@ def _artemis_name(name: str) -> str | None:
     number = match[1].upper()
     number = dict(zip("12345", ("I", "II", "III", "IV", "V"))).get(number, number)
     return f"Artemis {number}"
+
+
+_MONTH_NAMES = "january february march april may june july august september october november december".split()
+_MONTH_LOOKUP = {spelling: n for n, name in enumerate(_MONTH_NAMES, 1) for spelling in (name, name[:3])}
+_MONTH_LOOKUP["sept"] = 9
+_MONTH_RE = "|".join(sorted(_MONTH_LOOKUP, key=len, reverse=True))
+_DAY_RE = re.compile(
+    rf"\b({_MONTH_RE})\.?\s+(\d{{1,2}}),?\s+(\d{{4}})(?:\s+(?:around\s+)?(\d{{2}}):(\d{{2}})(?::(\d{{2}}))?)?",
+    re.IGNORECASE,
+)
+_MONTH_YEAR_RE = re.compile(rf"\b({_MONTH_RE})\.?\s+(\d{{4}})\b", re.IGNORECASE)
+_PERIOD_RE = re.compile(r"\b(q[1-4]|first half of|second half of|early|mid|late|spring|summer|fall|autumn)\s+(\d{4})\b", re.IGNORECASE)
+_PERIOD_MONTHS = {
+    "q1": (1, 3), "q2": (4, 6), "q3": (7, 9), "q4": (10, 12),
+    "first half of": (1, 6), "second half of": (7, 12),
+    "early": (1, 4), "mid": (5, 8), "late": (9, 12),
+    "spring": (3, 5), "summer": (6, 8), "fall": (9, 11), "autumn": (9, 11),
+}
+_UNDATED = (datetime.max, timedelta(0))
+
+
+def _chronological_key(label: str) -> tuple[datetime, timedelta]:
+    """Sort by the end of a launch's window, then its width; undated labels sort last.
+
+    Ordering by the window's end keeps a specific date ahead of a broad estimate that spans it.
+    """
+    if match := _DAY_RE.search(label):
+        month, day, year = _MONTH_LOOKUP[match[1].lower()], int(match[2]), int(match[3])
+        try:
+            start = datetime(year, month, day, int(match[4] or 0), int(match[5] or 0), int(match[6] or 0))
+        except ValueError:
+            return _UNDATED
+        return start, timedelta(0)
+    if match := _MONTH_YEAR_RE.search(label):
+        year, month = int(match[2]), _MONTH_LOOKUP[match[1].lower()]
+        return _window(datetime(year, month, 1), _month_end(year, month))
+    if match := _PERIOD_RE.search(label):
+        year = int(match[2])
+        first, last = _PERIOD_MONTHS[match[1].lower()]
+        return _window(datetime(year, first, 1), _month_end(year, last))
+    if match := re.search(r"\b([1-9][0-9]{2})0s\b", label):
+        decade = int(match[1]) * 10
+        return _window(datetime(decade, 1, 1), _month_end(decade + 9, 12))
+    if match := re.search(r"\b([1-9][0-9]{3})\b", label):
+        year = int(match[1])
+        return _window(datetime(year, 1, 1), _month_end(year, 12))
+    return _UNDATED
+
+
+def _window(start: datetime, end: datetime) -> tuple[datetime, timedelta]:
+    return end, end - start
+
+
+def _month_end(year: int, month: int) -> datetime:
+    return datetime(year, month, monthrange(year, month)[1], 23, 59, 59)
 
 
 def _launch_overlay_lines(

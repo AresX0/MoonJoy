@@ -16,9 +16,11 @@ from pathlib import Path
 from time import monotonic, time
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from moonjoy.config import _config_path
-from moonjoy.launch_catalog import fetch_us_launches
-from moonjoy.nasa_data import SCHEDULE_CHECKED, LaunchEvent, get_nasa_data, get_wallpaper_overlay_lines
+from moonjoy.config import _config_path, load_config
+from moonjoy.launch_catalog import fetch_us_launches, is_provider_name
+from moonjoy.nasa_data import (
+    SCHEDULE_CHECKED, LaunchEvent, get_nasa_data, get_wallpaper_overlay_lines, launch_company,
+)
 
 SCHEDULE_URL = "https://www.nasa.gov/event-type/launch-schedule/"
 MANIFEST_URL = "https://www.nasa.gov/launch-services-program-upcoming-missions/"
@@ -263,6 +265,14 @@ def _load_cache(path: Path, url_pattern: str) -> _Schedule | None:
                 launch.expires_at = datetime.fromisoformat(expires_at)
                 if launch.expires_at.utcoffset() != timedelta(0):
                     raise ValueError("Launch cache expiration must be in UTC")
+            provider = row.get("provider")
+            if url_pattern == _CATALOG_URL:
+                # Older caches lack providers; refetch so company filters work.
+                if not is_provider_name(provider):
+                    raise ValueError("Invalid launch cache provider")
+                launch.provider = provider
+            elif provider is not None:
+                raise ValueError("Unexpected launch cache provider")
             launches.append(launch)
         return _Schedule(date.fromisoformat(data["checked_on"]), launches)
     except FileNotFoundError:
@@ -279,6 +289,7 @@ def _save_cache(path: Path, schedule: _Schedule) -> None:
             {
                 "name": event.name, "date": event.date, "url": event.url,
                 **({"expires_at": event.expires_at.isoformat()} if event.expires_at is not None else {}),
+                **({"provider": event.provider} if event.provider else {}),
             }
             for event in schedule.launches
         ],
@@ -362,7 +373,7 @@ class WallpaperSchedule:
         self._calendar = _CachedSource(config.with_name("nasa_launch_schedule.json"), _fetch_schedule, _CALENDAR_URL)
         self._manifest = _CachedSource(config.with_name("nasa_launch_manifest.json"), _fetch_manifest, _MISSION_URL)
         self._catalog = _CachedSource(
-            config.with_name("us_launch_catalog.json"), _fetch_catalog, _CATALOG_URL,
+            _catalog_cache_path(), _fetch_catalog, _CATALOG_URL,
             interval=CATALOG_REFRESH_SECONDS, retry=REFRESH_SECONDS,
         )
 
@@ -386,4 +397,23 @@ class WallpaperSchedule:
         if catalog is not None:
             launches = _merge_launches(launches, catalog.launches)
             sources.append(f"U.S. providers: The Space Devs / Launch Library 2 ({catalog.checked_on.isoformat()})")
-        return get_wallpaper_overlay_lines(launches, checked=checked, sources=sources)
+        return get_wallpaper_overlay_lines(
+            launches, checked=checked, sources=sources, hidden_companies=hidden_launch_companies(load_config(_config_path())),
+        )
+
+
+def _catalog_cache_path() -> Path:
+    return Path(_config_path()).with_name("us_launch_catalog.json")
+
+
+def hidden_launch_companies(config: dict) -> set[str]:
+    hidden = config.get("hidden_launch_companies", [])
+    return {name for name in hidden if isinstance(name, str)} if isinstance(hidden, list) else set()
+
+
+def catalog_companies() -> list[str]:
+    """Return companies with upcoming launches in the last downloaded catalog."""
+    catalog = _load_cache(_catalog_cache_path(), _CATALOG_URL)
+    if catalog is None:
+        return []
+    return sorted({launch_company(event) for event in catalog.launches}, key=str.casefold)

@@ -19,12 +19,13 @@ def _rows(
     download: Callable[[str], bytes],
     endpoint: str,
     max_pages: int,
+    mode: str = "list",
     **filters: str,
 ) -> Iterator[dict]:
     seen: set[int | str] = set()
     for offset in range(0, max_pages * _PAGE_SIZE, _PAGE_SIZE):
         # Rebuild each URL from known filters; never follow a provider-supplied URL.
-        query = urlencode(dict(filters, limit=_PAGE_SIZE, offset=offset, mode="list"))
+        query = urlencode(dict(filters, limit=_PAGE_SIZE, offset=offset, mode=mode))
         page = json.loads(download(f"{_BASE_URL}{endpoint}?{query}"))
         if not isinstance(page, dict) or not isinstance(rows := page.get("results"), list):
             raise ValueError("Invalid Launch Library page")
@@ -51,6 +52,10 @@ def _rows(
         if not next_page:
             return
     raise ValueError("Launch Library pagination exceeded its request limit")
+
+
+def is_provider_name(value: object) -> bool:
+    return isinstance(value, str) and 1 <= len(value) <= 120 and value.isprintable() and value == value.strip()
 
 
 def _utc_datetime(value: object) -> datetime:
@@ -117,8 +122,9 @@ def fetch_us_launches(download: Callable[[str], bytes]) -> list[LaunchEvent]:
         raise ValueError("Launch Library returned no U.S. providers")
 
     launches = []
+    # Normal mode is needed for each launch's provider name.
     for row in _rows(
-        download, "launches/upcoming/", 10, lsp__id=",".join(provider_ids),
+        download, "launches/upcoming/", 10, "normal", lsp__id=",".join(provider_ids),
         hide_recent_previous="true", ordering="net,id",
     ):
         status = row.get("status")
@@ -132,6 +138,11 @@ def fetch_us_launches(download: Callable[[str], bytes]) -> list[LaunchEvent]:
             or not isinstance(launch_id, str) or str(UUID(launch_id)) != launch_id
         ):
             raise ValueError("Invalid Launch Library launch entry")
+        provider = row.get("launch_service_provider")
+        if not isinstance(provider, dict) or not is_provider_name(provider_name := provider.get("name")):
+            raise ValueError("Invalid Launch Library launch provider")
         label, expires_at = _timing(row)
-        launches.append(LaunchEvent(name, label, url=f"{_BASE_URL}launches/{launch_id}/", expires_at=expires_at))
+        launches.append(LaunchEvent(
+            name, label, url=f"{_BASE_URL}launches/{launch_id}/", expires_at=expires_at, provider=provider_name,
+        ))
     return launches

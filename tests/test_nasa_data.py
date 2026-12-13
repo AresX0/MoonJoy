@@ -79,3 +79,21 @@ class OverlayTests(unittest.TestCase):
         self.assertFalse(any("SLS Block" in line for line in lines))
         self.assertNotIn("  Falcon 9 | Latest flight", lines)
         self.assertIn("  Falcon 9 | Next flight", lines)
+
+    def test_non_artemis_launches_are_chronological_with_undated_last(self):
+        now = datetime(2026, 12, 13, tzinfo=UTC)
+        events = [
+            nasa_data.LaunchEvent("Undated", "Date pending"),
+            nasa_data.LaunchEvent("Year", "2027"),
+            nasa_data.LaunchEvent("Review", "Under Review"),
+            nasa_data.LaunchEvent("Afternoon", "NET January 5, 2027 14:00 UTC"),
+            nasa_data.LaunchEvent("Morning", "NET January 5, 2027 around 09:00 UTC"),
+            nasa_data.LaunchEvent("Artemis III", "2027"),
+            nasa_data.LaunchEvent("Early", "Early 2027"),
+            nasa_data.LaunchEvent("Month", "NET December 2026"),
+            nasa_data.LaunchEvent("Quarter", "Q2 2027"),
+        ]
+        lines = nasa_data.get_wallpaper_overlay_lines(events, now=now, today=date(2026, 12, 13))
+        names = [line.strip() for line in lines[lines.index("═══ UPCOMING LAUNCHES ═══"):] if line.startswith("  ")]
+
+        self.assertEqual(names, ["Month", "Morning", "Afternoon", "Early", "Quarter", "Year", "Undated", "Review"])

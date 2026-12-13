@@ -20,6 +20,7 @@ DEFAULTS = {
     "wallpaper_autostart": False,   # run wallpaper rotator at user login
     "minimize_on_wallpaper_start": True,
     "images_dir": "",               # custom images directory (empty = auto-detect)
+    "hidden_launch_companies": [],  # launch companies hidden from the wallpaper schedule
 }
 
 
@@ -36,15 +37,16 @@ def _config_path() -> str:
     return os.path.join(config_dir, CONFIG_FILENAME)
 
 
-def load_config() -> dict:
+def load_config(path: str | None = None) -> dict:
     """Load config from disk, falling back to defaults."""
     cfg = dict(DEFAULTS)
-    path = _config_path()
+    path = _config_path() if path is None else path
     if os.path.isfile(path):
         with open(path, "r", encoding="utf-8") as f:
             try:
                 saved = json.load(f)
-                cfg.update(saved)
+                if isinstance(saved, dict):
+                    cfg.update(saved)
             except (json.JSONDecodeError, ValueError):
                 pass
     return cfg
