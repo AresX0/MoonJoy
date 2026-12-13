@@ -14,7 +14,8 @@ from moonjoy.autostart import (
     spawn_wallpaper_background,
 )
 from moonjoy.config import load_config, save_config
-from moonjoy.nasa_schedule import catalog_companies, hidden_launch_companies
+from moonjoy.nasa_schedule import catalog_companies, download_catalog_companies, hidden_launch_companies
+from moonjoy.wallpaper_daemon import stop_outdated_rotator
 from moonjoy.updater import (
     RELEASES_PAGE_URL,
     UpdateError,
@@ -42,6 +43,7 @@ class SettingsApp:
         self.root.minsize(420, 400)
         self.config = load_config()
         self._update_busy = False
+        self._companies_busy = False
 
         # Dark theme colors
         self.bg = "#1a1a2e"
@@ -279,6 +281,7 @@ class SettingsApp:
         if start_minimized:
             self.root.after(0, self.root.iconify)
         self.root.after(1500, self._check_update)
+        self.root.after(500, self._restart_outdated_rotator)
 
     def _browse_images(self):
         """Open a folder picker for the images directory."""
@@ -289,17 +292,58 @@ class SettingsApp:
 
     def _choose_companies(self):
         """Let the user show or hide launch companies on the wallpaper schedule."""
-        hidden = hidden_launch_companies(self.config)
-        companies = sorted(set(catalog_companies()) | hidden, key=str.casefold)
-        if not companies:
-            messagebox.showinfo(
-                "Launch companies",
-                "The company list appears after the wallpaper rotator downloads the U.S. launch "
-                "catalog. Start the wallpaper rotator, then try again.",
-                parent=self.root,
-            )
+        if self._companies_busy:
+            return
+        companies = catalog_companies()
+        if companies:
+            self._show_company_dialog(companies)
             return
 
+        import threading
+        self._companies_busy = True
+        self.status_var.set("Downloading the U.S. launch company list…")
+
+        def download():
+            try:
+                result = download_catalog_companies()
+            except Exception as exc:
+                self.root.after(0, finish, None, exc)
+            else:
+                self.root.after(0, finish, result, None)
+
+        def finish(result, error):
+            self._companies_busy = False
+            self.status_var.set("")
+            if error is not None:
+                messagebox.showerror(
+                    "Launch companies", f"Could not download the launch company list:\n{error}", parent=self.root,
+                )
+            elif not result:
+                messagebox.showinfo("Launch companies", "No upcoming U.S. company launches were listed.", parent=self.root)
+            else:
+                self._show_company_dialog(result)
+
+        threading.Thread(target=download, daemon=True).start()
+
+    def _restart_outdated_rotator(self):
+        """After an update, replace a wallpaper rotator still running the previous version."""
+        import threading
+
+        def work():
+            try:
+                if not stop_outdated_rotator():
+                    return
+                spawn_wallpaper_background()
+            except Exception as exc:
+                self.root.after(0, self.status_var.set, f"Could not restart the wallpaper rotator: {exc}")
+            else:
+                self.root.after(0, self.status_var.set, "✓ Restarted the wallpaper rotator with the updated version.")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_company_dialog(self, companies: list[str]):
+        hidden = hidden_launch_companies(self.config)
+        companies = sorted(set(companies) | hidden, key=str.casefold)
         dialog = tk.Toplevel(self.root)
         dialog.title("Launch companies")
         dialog.configure(bg=self.bg)

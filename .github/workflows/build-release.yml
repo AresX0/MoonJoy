@@ -349,7 +349,8 @@ jobs:
             - 🌙 Artemis appears first on the wallpaper; only completed Artemis missions are marked completed
             - 🚀 The wallpaper follows both NASA's Launch Schedule and Launch Services Program manifest, plus public U.S. provider launches from [The Space Devs' Launch Library 2](https://thespacedevs.com/llapi), including overseas launches. Each source keeps its last valid data for offline use.
             - 📅 Non-Artemis launches are listed in chronological order
-            - 🏢 Show or hide launch companies (SpaceX, Starlink, Blue Origin, and more) from Settings → Show/Hide…
+            - 🏢 Show or hide launch companies (SpaceX, Starlink, Blue Origin, and more) from Settings → Show/Hide… (the list downloads on demand)
+            - 🔄 After an update, the wallpaper rotator restarts itself on the new version
             - 🖥️ Desktop wallpaper rotator with configurable interval
             - ⚙️ Settings GUI to configure intervals, shuffle, fit mode
             - ⬆️ Startup update checks

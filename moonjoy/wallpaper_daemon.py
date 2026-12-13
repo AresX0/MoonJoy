@@ -5,6 +5,7 @@ import signal
 import sys
 import time
 
+from moonjoy import __version__
 from moonjoy.config import _config_path, load_config
 from moonjoy.image_scanner import scan_images
 from moonjoy.nasa_schedule import WallpaperSchedule
@@ -54,20 +55,78 @@ def _pid_exists(pid: int) -> bool:
         return False
 
 
+def _read_lock(lock_path: str) -> tuple[int, str | None]:
+    """Return the rotator's PID and version; rotators before 1.1.7 recorded only the PID."""
+    try:
+        with open(lock_path, "r", encoding="utf-8") as handle:
+            fields = handle.read(100).split()
+        return int(fields[0]), fields[1] if len(fields) > 1 else None
+    except (OSError, ValueError, IndexError):
+        return 0, None
+
+
+def _windows_process_image(pid: int) -> str | None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(0x1000, False, wintypes.DWORD(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(buffer))
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            return None
+        return buffer.value
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _terminate_windows_process(pid: int, timeout_ms: int = 10000) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(0x0001 | 0x00100000, False, wintypes.DWORD(pid))  # TERMINATE | SYNCHRONIZE
+    if not handle:
+        return False
+    try:
+        if not kernel32.TerminateProcess(handle, 0):
+            return False
+        return kernel32.WaitForSingleObject(handle, timeout_ms) == 0
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def stop_outdated_rotator() -> bool:
+    """Stop a running wallpaper rotator left over from an older installed version.
+
+    Only the installed Windows app does this, and only when the running process
+    is the same MoonJoy executable, so an unrelated process that reused the PID
+    is never touched. Returns True when an outdated rotator was stopped.
+    """
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+    pid, version = _read_lock(_lock_path())
+    if not pid or version == __version__ or pid == os.getpid() or not _pid_exists(pid):
+        return False
+    image = _windows_process_image(pid)
+    if image is None or os.path.normcase(os.path.abspath(image)) != os.path.normcase(os.path.abspath(sys.executable)):
+        return False
+    return _terminate_windows_process(pid)
+
+
 def _acquire_lock() -> tuple[int, str] | tuple[None, str]:
     """Acquire a simple single-instance lock file for the wallpaper daemon."""
     lock_path = _lock_path()
     while True:
         try:
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode("utf-8"))
+            os.write(fd, f"{os.getpid()} {__version__}".encode("utf-8"))
             return fd, lock_path
         except FileExistsError:
-            try:
-                with open(lock_path, "r", encoding="utf-8") as handle:
-                    existing_pid = int(handle.read().strip() or "0")
-            except (OSError, ValueError):
-                existing_pid = 0
+            existing_pid, _ = _read_lock(lock_path)
 
             if existing_pid and _pid_exists(existing_pid):
                 return None, lock_path
@@ -139,7 +198,18 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
     idx = 0
     overlay_page = 0
     shuffle = config.get("shuffle", True)
+    installed = _installed_stamp()
+    restart = False
     while running:
+        if installed is not None and _installed_stamp() not in (installed, None):
+            # Let the installer finish writing the new executable first.
+            changed = _installed_stamp()
+            time.sleep(15)
+            if changed is None or _installed_stamp() != changed:
+                continue
+            log("  MoonJoy was updated — restarting the wallpaper rotator.")
+            restart = True
+            break
         # Once we've shown every image, rescan & reshuffle for a fresh cycle
         if idx >= len(images):
             images = scan_images(images_dir=images_dir, shuffle=shuffle)
@@ -176,7 +246,25 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
         os.remove(lock_path)
     except OSError:
         pass
+    if restart:
+        from moonjoy.autostart import spawn_wallpaper_background
+        try:
+            spawn_wallpaper_background()
+        except OSError as exc:
+            log(f"  Could not restart the wallpaper rotator: {exc}")
+            return 1
     return 0
+
+
+def _installed_stamp() -> tuple[int, int] | None:
+    """Identify the installed executable so a running rotator notices updates."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return None
+    try:
+        info = os.stat(sys.executable)
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size
 
 
 if __name__ == "__main__":

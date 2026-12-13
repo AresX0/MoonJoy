@@ -417,3 +417,10 @@ def catalog_companies() -> list[str]:
     if catalog is None:
         return []
     return sorted({launch_company(event) for event in catalog.launches}, key=str.casefold)
+
+
+def download_catalog_companies() -> list[str]:
+    """Download the U.S. launch catalog now, save it for the rotator, and return its companies."""
+    schedule = _fetch_catalog()
+    _save_cache(_catalog_cache_path(), schedule)
+    return sorted({launch_company(event) for event in schedule.launches}, key=str.casefold)

@@ -39,7 +39,7 @@ executables = [
 
 setup(
     name="MoonJoy",
-    version="1.1.6",
+    version="1.1.7",
     description="NASA Image Screensaver & Wallpaper Rotator with Artemis Mission Data",
     author="Platysoft",
     author_email="info@platysoft.com",

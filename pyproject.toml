@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "moonjoy"
-version = "1.1.6"
+version = "1.1.7"
 description = "NASA image screensaver and wallpaper rotator with Artemis mission data"
 requires-python = ">=3.11"
 authors = [{name = "Platysoft", email = "info@platysoft.com"}]
