@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from bisect import bisect_right
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -72,24 +73,44 @@ def burn_overlay(img: Image.Image, lines: list[str], opacity: float = 0.85,
     font = _get_font(max(11, h // 70))
     title_font = _get_font(max(13, h // 60), bold=True)
 
-    # Measure text
     dummy = ImageDraw.Draw(img)
     padding = 16
     line_height = max(18, h // 50)
-    max_text_w = 0
-    for line in lines:
-        f = title_font if line.startswith("═") else font
-        bbox = dummy.textbbox((0, 0), line, font=f)
-        max_text_w = max(max_text_w, bbox[2] - bbox[0])
-
-    # Calculate how many lines fit on screen
+    max_width = max(1, w - 40 - 2 * padding)
     max_visible = max(1, (h - 60) // line_height)  # 60 = y_top(20)*2 + padding*2-ish
-    if len(lines) > max_visible:
-        total_pages = (len(lines) + max_visible - 1) // max_visible
-        p = page % total_pages
-        start = p * max_visible
-        lines = lines[start:start + max_visible]
 
+    def text_width(text: str) -> float:
+        f = title_font if text.startswith("═") else font
+        bbox = dummy.textbbox((0, 0), text, font=f)
+        return bbox[2] - bbox[0]
+
+    groups: list[list[str]] = []
+    for line in lines:
+        wrapped = []
+        while text_width(line) > max_width:
+            last_fit = bisect_right(range(len(line)), max_width, key=lambda end: text_width(line[:end])) - 1
+            if last_fit < 1:
+                break
+            space = line.rfind(" ", len(line) - len(line.lstrip()) + 1, last_fit + 1)
+            split_at = space if space >= 0 else last_fit
+            wrapped.append(line[:split_at].rstrip())
+            line = line[split_at:].lstrip()
+        wrapped.append(line)
+        if wrapped[0].startswith("  ") and groups and groups[-1][0].startswith("▸ "):
+            groups[-1].extend(wrapped)
+        else:
+            groups.append(wrapped)
+
+    pages: list[list[str]] = [[]]
+    for group in groups:
+        if pages[-1] and len(pages[-1]) + len(group) > max_visible:
+            pages.append([])
+        for line in group:
+            if len(pages[-1]) == max_visible:
+                pages.append([])
+            pages[-1].append(line)
+    lines = pages[page % len(pages)]
+    max_text_w = max(text_width(line) for line in lines)
     box_w = max_text_w + padding * 2
     box_h = len(lines) * line_height + padding * 2
     x_right = w - 20

@@ -1,7 +1,9 @@
 """Bundled NASA mission data and launch schedule, available offline."""
 
+import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from datetime import date as CalendarDate
 
 # ── Data classes ──────────────────────────────────────────────────────────────
@@ -24,6 +26,7 @@ class LaunchEvent:
     description: str = ""
     url: str = ""
     last_day: CalendarDate | None = None
+    expires_at: datetime | None = None
 
 # ── Bundled data ──────────────────────────────────────────────────────────────
 
@@ -109,42 +112,81 @@ def get_wallpaper_overlay_lines(
     *,
     checked: str = SCHEDULE_CHECKED,
     today: CalendarDate | None = None,
+    now: datetime | None = None,
+    sources: Sequence[str] = (),
 ) -> list[str]:
-    """Return only the launches that have not expired, without mission history."""
+    """Return Artemis mission status first, then current non-Artemis launches."""
+    missions, bundled_launches = get_nasa_data()
     if launches is None:
-        _, launches = get_nasa_data()
+        launches = bundled_launches
     today = CalendarDate.today() if today is None else today
-    upcoming = [event for event in launches if event.last_day is None or today <= event.last_day]
-    return _launch_overlay_lines(upcoming, checked) if upcoming else []
+    now = datetime.now(UTC) if now is None else now
+    upcoming = [
+        event for event in launches
+        if (event.last_day is None or today <= event.last_day)
+        and (event.expires_at is None or now < event.expires_at)
+    ]
+    by_name = {mission.name: mission for mission in missions}
+    general_launches = []
+    updated = set()
+    for event in upcoming:
+        name = _artemis_name(event.name)
+        if name is None:
+            general_launches.append(event)
+        elif name not in updated:
+            mission = by_name.get(name)
+            if mission is None:
+                by_name[name] = Mission(name, status="Upcoming", launch_date=event.date)
+            elif mission.status == "Upcoming":
+                by_name[name] = replace(mission, launch_date=event.date)
+            updated.add(name)
+
+    lines = _artemis_overlay_lines(list(by_name.values()))
+    if general_launches:
+        lines.extend(_launch_overlay_lines(general_launches, checked, sources))
+    return lines
 
 
 def get_overlay_lines(max_lines: int | None = None) -> list[str]:
     """Return the screensaver's mission history and launch schedule."""
     missions, launches = get_nasa_data()
 
-    lines: list[str] = []
-    lines.append("═══ ARTEMIS PROGRAM ═══")
-    lines.append("")
-
-    for m in missions:
-        status_icon = {"Completed": "✓", "Active": "●", "Upcoming": "◇"}.get(m.status, "?")
-        line = f"{status_icon} {m.name}  [{m.status}]"
-        lines.append(line)
-        if m.launch_date:
-            lines.append(f"    Launch: {m.launch_date}")
-        if m.duration:
-            lines.append(f"    Duration: {m.duration}")
-        if m.mission_type:
-            lines.append(f"    Type: {m.mission_type}")
-        lines.append("")
-
+    lines = _artemis_overlay_lines(missions)
+    launches = [event for event in launches if _artemis_name(event.name) is None]
     if max_lines is not None:
         launches = launches[:max(0, max_lines)]
     return lines + _launch_overlay_lines(launches)
 
 
-def _launch_overlay_lines(launches: list[LaunchEvent], checked: str = SCHEDULE_CHECKED) -> list[str]:
-    lines = ["═══ UPCOMING LAUNCHES ═══", f"NASA schedule as of {checked}", ""]
+def _artemis_overlay_lines(missions: list[Mission]) -> list[str]:
+    lines = ["═══ ARTEMIS PROGRAM ═══", ""]
+    for mission in missions:
+        status_icon = {"Completed": "✓", "Active": "●", "Upcoming": "◇"}.get(mission.status, "?")
+        lines.append(f"{status_icon} {mission.name}  [{mission.status}]")
+        if mission.launch_date:
+            lines.append(f"    Launch: {mission.launch_date}")
+        if mission.duration:
+            lines.append(f"    Duration: {mission.duration}")
+        if mission.mission_type:
+            lines.append(f"    Type: {mission.mission_type}")
+        lines.append("")
+    return lines
+
+
+def _artemis_name(name: str) -> str | None:
+    payload = name.split(" | ", 1)[-1]
+    match = re.fullmatch(r"Artemis ([IVXLCDM]+|[1-9][0-9]*)(?: Launch)?", payload, re.IGNORECASE)
+    if match is None:
+        return None
+    number = match[1].upper()
+    number = dict(zip("12345", ("I", "II", "III", "IV", "V"))).get(number, number)
+    return f"Artemis {number}"
+
+
+def _launch_overlay_lines(
+    launches: list[LaunchEvent], checked: str = SCHEDULE_CHECKED, sources: Sequence[str] = (),
+) -> list[str]:
+    lines = ["═══ UPCOMING LAUNCHES ═══", f"NASA schedule as of {checked}", *sources, ""]
     for ev in launches:
         lines.append(f"▸ {ev.date}")
         lines.append(f"  {ev.name}")

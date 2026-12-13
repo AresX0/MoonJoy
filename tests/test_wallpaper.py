@@ -1,7 +1,37 @@
 import unittest
 from unittest.mock import patch
 
+from PIL import Image, ImageDraw
+
 from moonjoy import wallpaper
+
+
+class OverlayLayoutTests(unittest.TestCase):
+    def test_long_launch_name_wraps_with_its_date_on_the_next_page(self):
+        image = Image.new("RGB", (1080, 1920))
+        date_line = "▸ December 2027"
+        launch_name = "Falcon 9 Block 5 | " + "Long rideshare payload name " * 8
+        launch_name = launch_name.rstrip()
+        lines = ["Earlier overlay line"] * 47 + [date_line, f"  {launch_name}"]
+        visible = []
+        original_text = ImageDraw.ImageDraw.text
+
+        def record_text(draw, xy, text, **kwargs):
+            box = draw.textbbox(xy, text, font=kwargs["font"])
+            self.assertGreaterEqual(box[0], 0)
+            self.assertLessEqual(box[2], image.width)
+            visible.append(text)
+            return original_text(draw, xy, text, **kwargs)
+
+        with patch.object(ImageDraw.ImageDraw, "text", record_text):
+            wallpaper.burn_overlay(image, lines, page=0)
+            self.assertNotIn(date_line, visible)
+            visible.clear()
+            wallpaper.burn_overlay(image, lines, page=1)
+
+        self.assertEqual(visible[0], date_line)
+        self.assertGreater(len(visible), 2)
+        self.assertEqual(" ".join(part.strip() for part in visible[1:]), launch_name)
 
 
 class LockScreenTests(unittest.TestCase):

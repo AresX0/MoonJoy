@@ -14,6 +14,8 @@ jobs:
   # Windows MSI
   # ═══════════════════════════════════════════════════════════════
   build-windows:
+    # Leave unset until the Windows Defender detection has been investigated.
+    if: vars.MOONJOY_PUBLISH_WINDOWS == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -305,7 +307,11 @@ jobs:
   release:
     needs: [build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      always() && !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.build-macos.result == 'success' && needs.build-linux.result == 'success' &&
+      (needs.build-windows.result == 'success' ||
+      (needs.build-windows.result == 'skipped' && vars.MOONJOY_PUBLISH_WINDOWS != 'true'))
     permissions:
       contents: write
     steps:
@@ -330,17 +336,19 @@ jobs:
 
             | Platform | File | Install |
             |----------|------|---------|
-            | **Windows** | `MoonJoy-<version>-win64.msi` | Double-click MSI to install |
             | **macOS** | `MoonJoy-<version>-macOS.dmg` | Open DMG, drag to Applications |
             | **Linux** | `MoonJoy-<version>-linux-amd64.deb` | `sudo dpkg -i MoonJoy-*.deb` |
+            ${{ needs.build-windows.result == 'success' && '| **Windows** | `MoonJoy-<version>-win64.msi` | Double-click MSI to install |' || '' }}
+
+            ${{ needs.build-windows.result == 'skipped' && '**Windows:** No MSI or in-app Windows update is available for this release while the Defender alert on v1.1.3 is unresolved. Leave any quarantined copy quarantined.' || '' }}
 
             ### Features
             - 🖼️ Fullscreen screensaver slideshow of NASA imagery
-            - 🌙 NASA Artemis mission data overlay (Artemis I–V)
-            - 🚀 Wallpaper shows NASA's full upcoming launch schedule, including Artemis; refreshes online and uses the last valid schedule when offline
+            - 🌙 Artemis appears first on the wallpaper; only completed Artemis missions are marked completed
+            - 🚀 The wallpaper follows both NASA's Launch Schedule and Launch Services Program manifest, plus public U.S. provider launches from [The Space Devs' Launch Library 2](https://thespacedevs.com/llapi), including overseas launches. Each source keeps its last valid data for offline use.
             - 🖥️ Desktop wallpaper rotator with configurable interval
             - ⚙️ Settings GUI to configure intervals, shuffle, fit mode
-            - ⬆️ Startup update checks and digest-verified Windows installer downloads
+            - ⬆️ Startup update checks
             - 🪟 Windows screensaver (.scr) support
             - 🐧 Linux systemd service for auto-start wallpaper rotation
             - 🍎 macOS launchd integration
@@ -353,6 +361,6 @@ jobs:
             ---
             *[platysoft.com](https://platysoft.com/)*
           files: |
-            artifacts/windows-msi/*.msi
             artifacts/macos-dmg/*.dmg
             artifacts/linux-deb/*.deb
+            ${{ needs.build-windows.result == 'success' && 'artifacts/windows-msi/*.msi' || '' }}
