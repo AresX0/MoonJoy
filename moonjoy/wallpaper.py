@@ -11,6 +11,8 @@ from bisect import bisect_right
 
 from PIL import Image, ImageDraw, ImageFont
 
+from moonjoy.nasa_data import split_pinned_lines
+
 
 def _get_font(size: int, bold: bool = False):
     """Try to load a good monospace font, fall back to default."""
@@ -84,32 +86,41 @@ def burn_overlay(img: Image.Image, lines: list[str], opacity: float = 0.85,
         bbox = dummy.textbbox((0, 0), text, font=f)
         return bbox[2] - bbox[0]
 
-    groups: list[list[str]] = []
-    for line in lines:
-        wrapped = []
-        while text_width(line) > max_width:
-            last_fit = bisect_right(range(len(line)), max_width, key=lambda end: text_width(line[:end])) - 1
-            if last_fit < 1:
-                break
-            space = line.rfind(" ", len(line) - len(line.lstrip()) + 1, last_fit + 1)
-            split_at = space if space >= 0 else last_fit
-            wrapped.append(line[:split_at].rstrip())
-            line = line[split_at:].lstrip()
-        wrapped.append(line)
-        if wrapped[0].startswith("  ") and groups and groups[-1][0].startswith("▸ "):
-            groups[-1].extend(wrapped)
-        else:
-            groups.append(wrapped)
+    def wrap_groups(source: list[str]) -> list[list[str]]:
+        groups: list[list[str]] = []
+        for line in source:
+            wrapped = []
+            while text_width(line) > max_width:
+                last_fit = bisect_right(range(len(line)), max_width, key=lambda end: text_width(line[:end])) - 1
+                if last_fit < 1:
+                    break
+                space = line.rfind(" ", len(line) - len(line.lstrip()) + 1, last_fit + 1)
+                split_at = space if space >= 0 else last_fit
+                wrapped.append(line[:split_at].rstrip())
+                line = line[split_at:].lstrip()
+            wrapped.append(line)
+            if wrapped[0].startswith("  ") and groups and groups[-1][0].startswith("▸ "):
+                groups[-1].extend(wrapped)
+            else:
+                groups.append(wrapped)
+        return groups
+
+    pinned_lines, rest = split_pinned_lines(lines)
+    pinned = [line for group in wrap_groups(pinned_lines) for line in group]
+    if not rest or len(pinned) >= max_visible:
+        # Without room for anything else, page through everything rather than hiding launches.
+        pinned, rest = [], list(lines)
+    capacity = max_visible - len(pinned)
 
     pages: list[list[str]] = [[]]
-    for group in groups:
-        if pages[-1] and len(pages[-1]) + len(group) > max_visible:
+    for group in wrap_groups(rest):
+        if pages[-1] and len(pages[-1]) + len(group) > capacity:
             pages.append([])
         for line in group:
-            if len(pages[-1]) == max_visible:
+            if len(pages[-1]) == capacity:
                 pages.append([])
             pages[-1].append(line)
-    lines = pages[page % len(pages)]
+    lines = pinned + pages[page % len(pages)]
     max_text_w = max(text_width(line) for line in lines)
     box_w = max_text_w + padding * 2
     box_h = len(lines) * line_height + padding * 2

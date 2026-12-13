@@ -6,7 +6,7 @@ import sys
 import time
 
 from moonjoy import __version__
-from moonjoy.config import _config_path, load_config
+from moonjoy.config import _config_path, load_config, seconds_setting
 from moonjoy.image_scanner import scan_images
 from moonjoy.nasa_schedule import WallpaperSchedule
 from moonjoy.wallpaper import set_wallpaper
@@ -83,6 +83,58 @@ def _windows_process_image(pid: int) -> str | None:
         kernel32.CloseHandle(handle)
 
 
+def _windows_process_name(pid: int) -> str | None:
+    """Return the executable name Windows recorded when the process started."""
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snapshot or snapshot == wintypes.HANDLE(-1).value:
+        return None
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            if entry.th32ProcessID == pid:
+                return entry.szExeFile
+            found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return None
+    finally:
+        kernel32.CloseHandle(snapshot)
+
+
+def _is_installed_moonjoy(pid: int, image: str | None) -> bool:
+    if image is None:
+        return False
+    executable = sys.executable
+    if os.path.normcase(os.path.abspath(image)) == os.path.normcase(os.path.abspath(executable)):
+        return True
+    # Windows Installer moves a running executable it replaces into a rollback
+    # file such as C:\Config.Msi\5c0d2b0.rbf, so match it by its original name.
+    folder, name = os.path.split(image)
+    return (
+        name.lower().endswith(".rbf")
+        and os.path.basename(folder).lower() == "config.msi"
+        and (_windows_process_name(pid) or "").lower() == os.path.basename(executable).lower()
+    )
+
+
 def _terminate_windows_process(pid: int, timeout_ms: int = 10000) -> bool:
     import ctypes
     from ctypes import wintypes
@@ -111,8 +163,7 @@ def stop_outdated_rotator() -> bool:
     pid, version = _read_lock(_lock_path())
     if not pid or version == __version__ or pid == os.getpid() or not _pid_exists(pid):
         return False
-    image = _windows_process_image(pid)
-    if image is None or os.path.normcase(os.path.abspath(image)) != os.path.normcase(os.path.abspath(sys.executable)):
+    if not _is_installed_moonjoy(pid, _windows_process_image(pid)):
         return False
     return _terminate_windows_process(pid)
 
@@ -167,7 +218,7 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
             pass
         return 1
 
-    interval = config.get("wallpaper_interval", 300)
+    interval = seconds_setting(config, "wallpaper_interval")
     fit_mode = config.get("fit_mode", "fit")
     wallpaper_overlay = config.get("wallpaper_overlay", True)
     schedule = WallpaperSchedule() if wallpaper_overlay else None
@@ -200,6 +251,11 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
     shuffle = config.get("shuffle", True)
     installed = _installed_stamp()
     restart = False
+    config_stamp = _config_stamp()
+    page_seconds = seconds_setting(config, "overlay_scroll_speed")
+    next_image = time.monotonic()
+    next_page = next_image + page_seconds
+    path = None
     while running:
         if installed is not None and _installed_stamp() not in (installed, None):
             # Let the installer finish writing the new executable first.
@@ -210,35 +266,50 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
             log("  MoonJoy was updated — restarting the wallpaper rotator.")
             restart = True
             break
-        # Once we've shown every image, rescan & reshuffle for a fresh cycle
-        if idx >= len(images):
-            images = scan_images(images_dir=images_dir, shuffle=shuffle)
-            if not images:
-                log("  No images found, stopping.")
-                break
-            idx = 0
-            log(f"  Completed full cycle — reshuffled {len(images)} images")
 
-        path = images[idx]
+        if _config_stamp() != config_stamp:
+            # Apply timing changes saved from the settings window without a restart.
+            config_stamp = _config_stamp()
+            config = load_config()
+            now = time.monotonic()
+            interval = seconds_setting(config, "wallpaper_interval")
+            page_seconds = seconds_setting(config, "overlay_scroll_speed")
+            fit_mode = config.get("fit_mode", fit_mode)
+            overlay_opacity = config.get("overlay_opacity", overlay_opacity)
+            next_image = min(next_image, now + interval)
+            next_page = min(next_page, now + page_seconds)
+
+        now = time.monotonic()
+        new_image = path is None or now >= next_image
+        new_page = schedule is not None and path is not None and now >= next_page
+        if not (new_image or new_page):
+            time.sleep(max(0.05, min(1.0, next_image - now, next_page - now)))
+            continue
+
+        if new_page:
+            overlay_page += 1
+            next_page = now + page_seconds
+        if new_image:
+            # Once we've shown every image, rescan & reshuffle for a fresh cycle
+            if idx >= len(images):
+                images = scan_images(images_dir=images_dir, shuffle=shuffle)
+                if not images:
+                    log("  No images found, stopping.")
+                    break
+                idx = 0
+                log(f"  Completed full cycle — reshuffled {len(images)} images")
+            path = images[idx]
+            idx += 1
+            next_image = now + interval
+
         overlay_lines = schedule.overlay_lines() if schedule is not None else None
         success = set_wallpaper(path, fit_mode,
                                 overlay_lines=overlay_lines,
                                 overlay_opacity=overlay_opacity,
                                 set_lockscreen=set_lockscreen,
                                 overlay_page=overlay_page)
-        if success:
-            log(f"  [{idx+1}/{len(images)}] Wallpaper: {path}")
-        else:
-            log(f"  [{idx+1}/{len(images)}] Failed: {path}")
-
-        idx += 1
-        overlay_page += 1
-
-        # Sleep in small increments so we can respond to signals
-        elapsed = 0.0
-        while running and elapsed < interval:
-            time.sleep(min(1.0, interval - elapsed))
-            elapsed += 1.0
+        if new_image:
+            log(f"  [{idx}/{len(images)}] {'Wallpaper' if success else 'Failed'}: {path}")
 
     log("Wallpaper rotator stopped.")
     os.close(lock_fd)
@@ -254,6 +325,14 @@ def run_wallpaper_daemon(quiet: bool = False) -> int:
             log(f"  Could not restart the wallpaper rotator: {exc}")
             return 1
     return 0
+
+
+def _config_stamp() -> tuple[int, int] | None:
+    try:
+        info = os.stat(_config_path())
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size
 
 
 def _installed_stamp() -> tuple[int, int] | None:

@@ -350,7 +350,9 @@ jobs:
             - 🚀 The wallpaper follows both NASA's Launch Schedule and Launch Services Program manifest, plus public U.S. provider launches from [The Space Devs' Launch Library 2](https://thespacedevs.com/llapi), including overseas launches. Each source keeps its last valid data for offline use.
             - 📅 Non-Artemis launches are listed in chronological order
             - 🏢 Show or hide launch companies (SpaceX, Starlink, Blue Origin, and more) from Settings → Show/Hide… (the list downloads on demand)
-            - 🔄 After an update, the wallpaper rotator restarts itself on the new version
+            - 🔄 After an update, the wallpaper rotator restarts itself on the new version, including rotators the installer moved aside
+            - ⏱️ "Overlay scroll speed" is the number of seconds between each step: the screensaver scrolls and the wallpaper overlay flips to its next page on that schedule, and saved settings apply without restarting
+            - 📌 The Artemis section stays pinned at the top while the rest of the list scrolls
             - 🖥️ Desktop wallpaper rotator with configurable interval
             - ⚙️ Settings GUI to configure intervals, shuffle, fit mode
             - ⬆️ Startup update checks

@@ -2,6 +2,6 @@
 
 Developed by Platysoft — https://platysoft.com/
 """
-__version__ = "1.1.7"
+__version__ = "1.1.8"
 __author__ = "Platysoft"
 __url__ = "https://platysoft.com/"

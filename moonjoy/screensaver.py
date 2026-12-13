@@ -9,9 +9,9 @@ from itertools import cycle
 
 from PIL import Image, ImageTk
 
-from moonjoy.config import load_config
+from moonjoy.config import load_config, seconds_setting
 from moonjoy.image_scanner import scan_images
-from moonjoy.nasa_data import get_overlay_lines
+from moonjoy.nasa_data import get_overlay_lines, split_pinned_lines
 
 
 class ScreensaverWindow:
@@ -79,9 +79,19 @@ class ScreensaverWindow:
         except Exception:
             self._overlay_lines = ["NASA data unavailable"]
         self.root.after(100, self._draw_overlay)
-        # Start scroll animation
-        scroll_speed = int(self.config.get("overlay_scroll_speed", 30) * 1000)
-        self.root.after(scroll_speed, self._scroll_overlay)
+        self.root.after(int(seconds_setting(self.config, "overlay_scroll_speed") * 1000), self._scroll_overlay)
+
+    def _visible_overlay_lines(self) -> tuple[list[str], bool]:
+        """Return the lines on screen (Artemis pinned on top) and whether the rest needs scrolling."""
+        max_visible = max(1, (self.screen_h - 60) // 20)
+        pinned, rest = split_pinned_lines(self._overlay_lines)
+        if not rest or len(pinned) >= max_visible:
+            pinned, rest = [], list(self._overlay_lines)
+        room = max_visible - len(pinned)
+        if len(rest) <= room:
+            return pinned + rest, False
+        start = self._overlay_scroll_offset % len(rest)
+        return pinned + [rest[(start + i) % len(rest)] for i in range(room)], True
 
     def _draw_overlay(self):
         """Render the NASA info overlay in the top-right corner."""
@@ -95,14 +105,7 @@ class ScreensaverWindow:
         if not self._overlay_lines:
             return
 
-        # Determine visible lines (scrolling window)
-        max_visible = max(1, (self.screen_h - 60) // 20)
-        total = len(self._overlay_lines)
-        start = self._overlay_scroll_offset % total if total > max_visible else 0
-        visible_lines = []
-        for i in range(min(max_visible, total)):
-            idx = (start + i) % total
-            visible_lines.append(self._overlay_lines[idx])
+        visible_lines, _ = self._visible_overlay_lines()
 
         # Calculate overlay dimensions
         padding = 16
@@ -161,12 +164,10 @@ class ScreensaverWindow:
         """Scroll the overlay content periodically."""
         if not self._overlay_lines:
             return
-        max_visible = max(1, (self.screen_h - 60) // 20)
-        if len(self._overlay_lines) > max_visible:
+        if self._visible_overlay_lines()[1]:
             self._overlay_scroll_offset += 1
             self._draw_overlay()
-        scroll_speed = int(self.config.get("overlay_scroll_speed", 30) * 1000)
-        self.root.after(scroll_speed, self._scroll_overlay)
+        self.root.after(int(seconds_setting(self.config, "overlay_scroll_speed") * 1000), self._scroll_overlay)
 
     # ── Screensaver core ──────────────────────────────────────────────────
 

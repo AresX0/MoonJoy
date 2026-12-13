@@ -170,8 +170,19 @@ def get_overlay_lines(max_lines: int | None = None) -> list[str]:
     return lines + _launch_overlay_lines(launches)
 
 
+_ARTEMIS_HEADER = "═══ ARTEMIS PROGRAM ═══"
+
+
+def split_pinned_lines(lines: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Split overlay lines into the Artemis section, which stays on screen, and the scrolling rest."""
+    if not lines or lines[0] != _ARTEMIS_HEADER:
+        return [], list(lines)
+    end = next((i for i in range(1, len(lines)) if lines[i].startswith("═══")), len(lines))
+    return list(lines[:end]), list(lines[end:])
+
+
 def _artemis_overlay_lines(missions: list[Mission]) -> list[str]:
-    lines = ["═══ ARTEMIS PROGRAM ═══", ""]
+    lines = [_ARTEMIS_HEADER, ""]
     for mission in missions:
         status_icon = {"Completed": "✓", "Active": "●", "Upcoming": "◇"}.get(mission.status, "?")
         lines.append(f"{status_icon} {mission.name}  [{mission.status}]")
