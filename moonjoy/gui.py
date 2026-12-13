@@ -17,7 +17,9 @@ from moonjoy.config import load_config, save_config
 from moonjoy.updater import (
     RELEASES_PAGE_URL,
     UpdateError,
-    get_latest_version,
+    download_windows_installer,
+    get_latest_release,
+    install_windows_update,
     is_newer_version,
 )
 
@@ -38,6 +40,7 @@ class SettingsApp:
         self.root.resizable(True, True)
         self.root.minsize(420, 400)
         self.config = load_config()
+        self._update_busy = False
 
         # Dark theme colors
         self.bg = "#1a1a2e"
@@ -267,6 +270,7 @@ class SettingsApp:
 
         if start_minimized:
             self.root.after(0, self.root.iconify)
+        self.root.after(1500, self._check_update)
 
     def _browse_images(self):
         """Open a folder picker for the images directory."""
@@ -343,8 +347,11 @@ class SettingsApp:
             self.status_var.set("Wallpaper rotator started in background.")
 
     def _check_update(self):
-        """Check GitHub for a newer release and offer to open the release page."""
+        """Check automatically at startup or when the update button is clicked."""
         import threading
+        if self._update_busy:
+            return
+        self._update_busy = True
         self.status_var.set("Checking for updates…")
         threading.Thread(target=self._do_update_check, daemon=True).start()
 
@@ -352,17 +359,62 @@ class SettingsApp:
         """Background thread: fetch latest release info from GitHub."""
         from moonjoy import __version__
         try:
-            latest_tag = get_latest_version()
+            release = get_latest_release()
         except UpdateError as exc:
             self.root.after(0, self.status_var.set, str(exc))
+            self.root.after(0, lambda: setattr(self, "_update_busy", False))
             return
 
+        latest_tag = release.version
         if not is_newer_version(latest_tag, __version__):
             self.root.after(0, lambda: self.status_var.set(f"✓ Already on latest version ({__version__})"))
+            self.root.after(0, lambda: setattr(self, "_update_busy", False))
             return
 
         def _prompt():
+            self._update_busy = False
             self.status_var.set(f"New version available: {latest_tag} (current: {__version__})")
+            if sys.platform == "win32":
+                installer = release.installer
+                if installer is None:
+                    messagebox.showerror("Update Failed", "This release has no verified Windows installer.")
+                    return
+                if not messagebox.askyesno(
+                    "Update Available",
+                    f"MoonJoy {latest_tag} is available.\n\n"
+                    "Download and install now? MoonJoy will close. "
+                    "Windows Installer may ask you to close the wallpaper rotator and approve installation.",
+                ):
+                    return
+                self._update_busy = True
+                self.status_var.set("Downloading and verifying the update…")
+
+                def _failed(message):
+                    self._update_busy = False
+                    self.status_var.set("Update failed")
+                    messagebox.showerror("Update Failed", message)
+
+                def _install(path):
+                    try:
+                        install_windows_update(path, installer)
+                    except UpdateError as exc:
+                        _failed(str(exc))
+                        return
+                    self.root.destroy()
+                    if getattr(sys, "frozen", False):
+                        os._exit(0)
+
+                def _download():
+                    try:
+                        path = download_windows_installer(installer)
+                    except UpdateError as exc:
+                        self.root.after(0, _failed, str(exc))
+                    else:
+                        self.root.after(0, _install, path)
+
+                import threading
+                threading.Thread(target=_download, daemon=True).start()
+                return
             if not messagebox.askyesno(
                 "Update Available",
                 f"MoonJoy {latest_tag} is available.\n"

@@ -3,7 +3,7 @@
 set -e
 
 APP_NAME="moonjoy"
-VERSION="1.1.2"
+VERSION="1.1.3"
 ARCH="amd64"
 MAINTAINER="Platysoft <info@platysoft.com>"
 DESCRIPTION="NASA Image Screensaver & Wallpaper Rotator with Artemis Mission Data"

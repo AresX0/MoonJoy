@@ -340,6 +340,7 @@ jobs:
             - 🚀 Wallpaper shows NASA's full upcoming launch schedule, including Artemis; refreshes online and uses the last valid schedule when offline
             - 🖥️ Desktop wallpaper rotator with configurable interval
             - ⚙️ Settings GUI to configure intervals, shuffle, fit mode
+            - ⬆️ Startup update checks and digest-verified Windows installer downloads
             - 🪟 Windows screensaver (.scr) support
             - 🐧 Linux systemd service for auto-start wallpaper rotation
             - 🍎 macOS launchd integration

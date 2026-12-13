@@ -3,7 +3,7 @@
 set -e
 
 APP_NAME="MoonJoy"
-VERSION="1.1.2"
+VERSION="1.1.3"
 DMG_NAME="${APP_NAME}-${VERSION}-macOS"
 
 echo "=== Building MoonJoy macOS .dmg ==="
